@@ -5,9 +5,6 @@
     "ReplicatedStorage": {
       "Config": {
         "$path": "src/shared/Config.lua"
-      },
-      "Models": {
-        "$path": "Models.rbxm"
       }
     },
     "ServerScriptService": {
