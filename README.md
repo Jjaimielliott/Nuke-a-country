@@ -11,6 +11,8 @@ a uranium skill tree, airship events, raids, clans, daily quests, leaderboards a
 | `src/server/GameServer.server.lua` | ServerScriptService › GameServer | All the game logic, saving, islands, nukes, raids, war |
 | `src/client/ClientUI.client.lua` | StarterPlayerScripts › ClientUI | HUD, shop, menus, daily/top/war windows, tutorial |
 | `src/client/CombatController.client.lua` | StarterPlayerScripts › CombatController | First-person raids, guns, sprint/slide |
+| `Models.rbxm` | ReplicatedStorage › Models | Imported Blender meshes: Rocket, Reactor, Turret, Boat |
+| `blender/` | (not synced) | `NukeModels.blend` source file and the FBX exports |
 
 ## Working with Rojo (live sync into Studio)
 
@@ -34,3 +36,14 @@ restored files into Studio automatically.
 - Create the Developer Products on the Creator Dashboard and paste their IDs into `Config.Products`.
 - Game Settings → Security → turn on **Enable Studio Access to API Services** (saving, leaderboards).
 - Set Max Players to 10.
+
+## Updating a 3D model
+
+1. Edit `blender/NukeModels.blend` in Blender and export the changed object as FBX.
+2. In Studio: Home › Import 3D, pick the FBX, then drag the result into ReplicatedStorage › Models
+   (replace the old one, keep the same name and part names).
+3. Right-click Models › Save / Export › Save to File… over `Models.rbxm`, then commit.
+
+Part names matter: the game recolours `Body`/`Nose` and `Band`/`Band2`/`Fins`/`Badge` for rocket skins,
+and looks up `Tower`, `Core`, `TurretBase`, `TurretHead`, `Hull` by name. If a model is missing the
+game falls back to simple block shapes.

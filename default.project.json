@@ -3,19 +3,32 @@
   "tree": {
     "$className": "DataModel",
     "ReplicatedStorage": {
-      "Config": { "$path": "src/shared/Config.lua" }
+      "Config": {
+        "$path": "src/shared/Config.lua"
+      },
+      "Models": {
+        "$path": "Models.rbxm"
+      }
     },
     "ServerScriptService": {
-      "GameServer": { "$path": "src/server/GameServer.server.lua" }
+      "GameServer": {
+        "$path": "src/server/GameServer.server.lua"
+      }
     },
     "StarterPlayer": {
       "StarterPlayerScripts": {
-        "ClientUI": { "$path": "src/client/ClientUI.client.lua" },
-        "CombatController": { "$path": "src/client/CombatController.client.lua" }
+        "ClientUI": {
+          "$path": "src/client/ClientUI.client.lua"
+        },
+        "CombatController": {
+          "$path": "src/client/CombatController.client.lua"
+        }
       }
     },
     "Players": {
-      "$properties": { "CharacterAutoLoads": false }
+      "$properties": {
+        "CharacterAutoLoads": false
+      }
     }
   }
 }
