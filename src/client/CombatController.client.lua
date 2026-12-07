@@ -139,7 +139,7 @@ local hint = make("TextLabel", {
 	TextScaled = true,
 	TextColor3 = Color3.fromRGB(230, 230, 230),
 	TextStrokeTransparency = 0.4,
-	Text = "Click: shoot  •  1-4: weapons (F melee)  •  Shift: sprint  •  C / Ctrl: slide  •  H: return home",
+	Text = "Click: shoot  •  1-4: weapons (V / F melee)  •  Shift: sprint  •  C / Ctrl: slide  •  H: return home",
 }, gui)
 
 local weaponLabel = make("TextLabel", {
@@ -516,7 +516,11 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		SlotRemote:FireServer(slot, armed())
 		return
 	end
-	local slotKeys = { [Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3, [Enum.KeyCode.Four] = 4, [Enum.KeyCode.F] = 4 }
+	-- V is melee; F also works in combat (outside combat F launches nukes)
+	local slotKeys = { [Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3, [Enum.KeyCode.Four] = 4, [Enum.KeyCode.V] = 4 }
+	if combat then
+		slotKeys[Enum.KeyCode.F] = 4
+	end
 	if not processed and slotKeys[input.KeyCode] and armed() then
 		setSlot(slotKeys[input.KeyCode])
 		return

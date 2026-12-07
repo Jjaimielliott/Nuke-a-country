@@ -174,13 +174,13 @@ Config.Airship = {
 
 ---------------------------------------------------------------------------
 -- Personal weapons: shoot airships any time (Q to arm), and fight in raids.
--- Loadout slots: 1 Primary, 2 Special, 3 Heavy, 4 Melee (also F).
+-- Loadout slots: 1 Primary, 2 Special, 3 Heavy, 4 Melee (also V, or F in combat).
 -- Every weapon is unlocked with cash and upgraded to Lv 20.
 -- Models: Weapon_<Id>_<Body|Trim|Dark|Glow> in ReplicatedStorage > Models.
 -- To add a gun: add it to WeaponOrder and Weapons, then model it in Blender.
 ---------------------------------------------------------------------------
 Config.WeaponSlots = { "Primary", "Special", "Heavy", "Melee" }
-Config.WeaponSlotKeys = { "1", "2", "3", "4 / F" }
+Config.WeaponSlotKeys = { "1", "2", "3", "4 / V" }
 Config.WeaponOrder = {
 	-- Primary
 	"Ranger", "Thornback", "Vespid", "Halcyon",
