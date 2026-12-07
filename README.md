@@ -11,7 +11,7 @@ a uranium skill tree, airship events, raids, clans, daily quests, leaderboards a
 | `src/server/GameServer.server.lua` | ServerScriptService › GameServer | All the game logic, saving, islands, nukes, raids, war |
 | `src/client/ClientUI.client.lua` | StarterPlayerScripts › ClientUI | HUD, shop, menus, daily/top/war windows, tutorial |
 | `src/client/CombatController.client.lua` | StarterPlayerScripts › CombatController | First-person raids, guns, sprint/slide |
-| `Models.rbxm` | ReplicatedStorage › Models | Imported Blender meshes: Rocket, Reactor, Turret, Boat |
+| `Models.rbxm` | ReplicatedStorage › Models | Imported Blender meshes: rocket, 7 turret types × 5 tiers, 10 reactor tiers, 5 boat tiers |
 | `blender/` | (not synced) | `NukeModels.blend` source file and the FBX exports |
 
 ## Working with Rojo (live sync into Studio)
@@ -23,6 +23,9 @@ a uranium skill tree, airship events, raids, clans, daily quests, leaderboards a
    every file change appears in Studio straight away.
 
 Build a place file without Studio: `rojo build -o NukeACountry.rbxlx`
+
+Or, without Rojo, copy the scripts into your one existing place file (keeps models and everything else):
+`python tools/update_place.py ..\NukeACountry.rbxlx`
 
 ## Undoing a bad change
 
@@ -43,6 +46,10 @@ restored files into Studio automatically.
 2. In Studio: Home › Import 3D, pick the FBX, then drag the result into ReplicatedStorage › Models
    (replace the old one, keep the same name and part names).
 3. Right-click Models › Save / Export › Save to File… over `Models.rbxm`, then commit.
+
+Tiered meshes are named `<Thing>_T<tier>_<Part>` (e.g. `Warden_T3_Head`, `Reactor_T7_Core`, `Boat_T5_Hull`).
+The game colours each part by its suffix: Base/Head (armour), BaseTrim/HeadTrim (tier colour), Gun, Glow (neon),
+Shell/Trim/Core/Base (reactor), Hull/Deck/Super/Gun/Glow (boat).
 
 Part names matter: the game recolours `Body`/`Nose` and `Band`/`Band2`/`Fins`/`Badge` for rocket skins,
 and looks up `Tower`, `Core`, `TurretBase`, `TurretHead`, `Hull` by name. If a model is missing the
