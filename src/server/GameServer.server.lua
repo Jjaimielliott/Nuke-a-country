@@ -45,6 +45,7 @@ R.LaunchRemote = newRemote("RemoteEvent", "Launch")
 R.FireRemote = newRemote("RemoteEvent", "Fire")
 R.HitMarker = newRemote("RemoteEvent", "HitMarker")
 R.SetTargetRemote = newRemote("RemoteFunction", "SetTarget")
+R.SetAimRemote = newRemote("RemoteFunction", "SetAim")
 R.ShootDownRemote = newRemote("RemoteFunction", "ShootDown")
 R.LockRemote = newRemote("RemoteFunction", "Lock")
 R.BuyRemote = newRemote("RemoteFunction", "Buy")
@@ -220,6 +221,7 @@ L.PAD_SPOTS = {
 }
 L.LAUNCH_SPOT = Vector3.new(0, 0, -25)
 L.MINE_SPOT = Vector3.new(-42, 0, 32)
+L.CITY_MAX_HEIGHT = 5 -- studs; a player is about 5.5 tall
 L.REACTOR_SPOT = Vector3.new(48, 0, 44)
 L.BANK_SPOT = Vector3.new(50, 0, 12)
 L.BANK_COLLECT_SPOT = Vector3.new(48, 0, 24) -- reactor collect pad
@@ -521,6 +523,8 @@ local function buildState(player)
 				Shielded = otherPlot.ShieldUntil > t,
 				BeingRaided = otherPlot.Raider ~= nil,
 				Tier = otherData.Upgrades.CountrySize + 1,
+				Origin = otherPlot.Origin,
+				IslandSize = otherPlot.IslandSize or Config.IslandSize,
 				Country = Config.Country(otherData).Name,
 				Intercept = Config.InterceptChance(otherData),
 			})
@@ -561,7 +565,7 @@ local function buildState(player)
 		BlastRadius = Config.BlastRadius(data),
 		Silos = Config.SiloCount(data),
 		Payout = payoutFor(player),
-		UPS = isWorking(plot, "Mine") and Config.UraniumPerSecond(data) or 0,
+		UPS = 0,
 		ReactorPS = isWorking(plot, "Reactor") and Config.ReactorPerSecond(data) or 0,
 		Intercept = isWorking(plot, "AirDefense") and Config.InterceptChance(data) or 0,
 		CountryName = country.Name,
@@ -575,6 +579,15 @@ local function buildState(player)
 		RaidReadyAt = raidReadyAt[player] or 0,
 		Targets = targets,
 		TargetUserId = target and target.UserId or 0,
+		PracticeOrigin = R.PracticePlot and R.PracticePlot.Origin or Vector3.zero,
+		PracticeSize = R.PracticePlot and R.PracticePlot.IslandSize or 160,
+		Aimed = (function()
+			local list = {}
+			for id in pairs(plot.Aim or {}) do
+				list[tostring(id)] = true
+			end
+			return list
+		end)(),
 		TargetName = target and displayName(target) or "Practice Island",
 		Buildings = buildings,
 		Ships = (function()
@@ -847,6 +860,9 @@ end
 
 local function rebuildMine(plot, data)
 	local b = plot.B.Mine
+	if not b then
+		return -- uranium mines were removed
+	end
 	b.Folder:ClearAllChildren()
 	b.Saved = {}
 	local o = plot.Origin
@@ -1289,6 +1305,7 @@ local function buildCity(target, level, skin, practice)
 				local base = origin + Vector3.new(gx + rng:NextNumber(-1, 1), 0, gz + rng:NextNumber(-1, 1))
 				local g = base.Y
 				local w = rng:NextNumber(6.5, 9.5)
+				local first = #target.Buildings + 1
 				if style == 1 then
 					if rng:NextNumber() < 0.3 then
 						-- trees
@@ -1361,6 +1378,30 @@ local function buildCity(target, level, skin, practice)
 						cityPiece(target, Vector3.new(dir.X ~= 0 and spacing or 2, 1.6, dir.Z ~= 0 and spacing or 2), CFrame.new(base + dir / 2 + Vector3.new(0, h * 0.45, 0)), wall(), concreteMat, g)
 					end
 				end
+				-- Miniature city: no building is taller than a player. Tall ones are squashed
+				-- down and slimmed (but not too thin), keeping their shape.
+				local top = 0
+				for k = first, #target.Buildings do
+					local b = target.Buildings[k]
+					local height = b.Cylinder and b.Size.X or b.Size.Y
+					top = math.max(top, b.Position.Y - g + height / 2)
+				end
+				if top > L.CITY_MAX_HEIGHT then
+					local fh = L.CITY_MAX_HEIGHT / top
+					local fw = math.max(fh, 0.35)
+					for k = first, #target.Buildings do
+						local b = target.Buildings[k]
+						local rel = b.Position - base
+						local size = b.Cylinder and Vector3.new(b.Size.X * fh, b.Size.Y * fw, b.Size.Z * fw)
+							or (b.Part.Shape == Enum.PartType.Ball and b.Size * fw)
+							or Vector3.new(b.Size.X * fw, b.Size.Y * fh, b.Size.Z * fw)
+						local position = base + Vector3.new(rel.X * fw, rel.Y * fh, rel.Z * fw)
+						b.Part.Size = size
+						b.Part.CFrame = b.Part.CFrame.Rotation + position
+						b.Size = size
+						b.Position = position
+					end
+				end
 			end
 		end
 	end
@@ -1379,6 +1420,21 @@ local function cityPoint(target)
 	return target.Origin + Vector3.new(0, 0, -95)
 end
 
+-- Where a player's nuke lands on a target: the spot they aimed at (plus a little
+-- scatter for extra nukes in a salvo), or a random spot in the city.
+function L.aimPoint(player, target, scatter) -- on L to stay under the 200-local limit
+	local plot = playerPlot[player]
+	local key = target.Practice and 0 or (target.Owner and target.Owner.UserId)
+	local offset = plot and plot.Aim and key and plot.Aim[key]
+	if not offset then
+		return cityPoint(target)
+	end
+	local half = (target.IslandSize or Config.IslandSize) / 2 - 4
+	local jitter = scatter and Vector3.new((math.random() - 0.5) * scatter, 0, (math.random() - 0.5) * scatter) or Vector3.zero
+	local p = offset + jitter
+	return target.Origin + Vector3.new(math.clamp(p.X, -half, half), 0, math.clamp(p.Z, -half, half))
+end
+
 local function buildCountry(plot, data)
 	local skin = Config.CountrySkins[data.EquippedCountry] or Config.CountrySkins.Grassland
 	buildCity(plot, data.Upgrades.CountrySize, skin, false)
@@ -1395,6 +1451,7 @@ local practicePlot = {
 	Version = 0,
 	ShieldUntil = 0,
 }
+R.PracticePlot = practicePlot -- buildState (defined earlier) reads it from here
 practicePlot.Folder = make("Folder", { Name = "PracticeIsland" }, workspace)
 practicePlot.CountryFolder = practicePlot.Folder
 buildCity(practicePlot, 3, Config.CountrySkins.Desert, true)
@@ -1413,11 +1470,12 @@ updatePadLabels = function(plot, data)
 	for id, label in pairs(plot.PadLabels) do
 		local info = Config.Upgrades[id]
 		local level = data.Upgrades[id]
-		local cap = info.Max
+		local max = Config.UpgradeMax(id, data)
+		local cap = max
 		if id == "AATurrets" then
 			cap = math.min(cap, Config.MaxAATurrets(data.Rank))
 		end
-		if level >= info.Max then
+		if level >= max then
 			label.Text = string.format("%s\nMAX", info.Name)
 		elseif level >= cap then
 			label.Text = string.format("%s  Lv %d\nRank up to unlock more", info.Name, level)
@@ -1428,7 +1486,7 @@ updatePadLabels = function(plot, data)
 			label.Text = string.format(
 				"Reactor  Lv %d/%d  (+$%s/s)\n$%s  |  R$%d",
 				level,
-				info.Max,
+				max,
 				Config.Format(gain),
 				Config.Format(Config.UpgradeCost(id, level)),
 				Config.RobuxUpgradePrice("Upgrade", id, level)
@@ -1448,7 +1506,7 @@ updatePadLabels = function(plot, data)
 	end
 	for id, prompts in pairs(plot.PadPrompts or {}) do
 		local level = data.Upgrades[id]
-		local maxed = level >= Config.Upgrades[id].Max
+		local maxed = level >= Config.UpgradeMax(id, data)
 		prompts.Cash.ActionText = maxed and "MAX" or ("Upgrade  $" .. Config.Format(Config.UpgradeCost(id, level)))
 		prompts.Cash.ObjectText = Config.Upgrades[id].Name .. "  Lv " .. level
 		prompts.RobuxLabel.Text = maxed and "MAX" or ("R$" .. Config.RobuxUpgradePrice("Upgrade", id, level) .. " (click)")
@@ -1593,7 +1651,6 @@ local function buildPlot(player, index, data)
 	plot.SignLabel = signLabel
 
 	makeBuilding(plot, "Launch", L.LAUNCH_SPOT, 12)
-	makeBuilding(plot, "Mine", L.MINE_SPOT, 22)
 	makeBuilding(plot, "Reactor", L.REACTOR_SPOT, 34)
 	makeBuilding(plot, "Bank", L.BANK_SPOT, 18)
 	makeBuilding(plot, "AirDefense", L.AIR_HQ_SPOT, 16)
@@ -2100,7 +2157,7 @@ local function fireNuke(player, from, targetPlot, payout, cam, rider)
 	end
 	local skin = rocketSkin(player)
 	local victim = targetPlot.Owner ~= player and targetPlot.Owner or nil
-	local target = cityPoint(targetPlot)
+	local target = L.aimPoint(player, targetPlot, cam and 0 or 14)
 	local distance = (target - from).Magnitude
 	local duration = (2.6 + distance / 900) * Config.FlightTimeMultiplier(data)
 	if rider then
@@ -3057,10 +3114,10 @@ local function buySkill(player, id, currency)
 		return false, string.format("Reach Rank %d to build another nuke station.", (level + 1) * 5)
 	end
 	local cost = Config.SkillCost(id, level)
-	if data.Uranium < cost then
-		return false, "Not enough uranium. Mine more, or shoot down enemy airships!"
+	if data.Cash < cost then
+		return false, "Not enough cash. Upgrade your Reactor!"
 	end
-	data.Uranium -= cost
+	data.Cash -= cost
 	data.Skills[id] = level + 1
 	if id == "Salvo" then
 		rebuildLaunch(plot, data)
@@ -3133,7 +3190,7 @@ local function robuxUpgradeAllowed(player, kind, id)
 		return false, "Unknown upgrade."
 	end
 	local level = data.Upgrades[id]
-	if level >= info.Max then
+	if level >= Config.UpgradeMax(id, data) then
 		return false, "Already maxed out!"
 	end
 	if id == "AATurrets" and level >= Config.MaxAATurrets(data.Rank) then
@@ -3338,11 +3395,11 @@ buyUpgrade = function(player, id, currency)
 	if not data or not plot then
 		return false, "Still loading..."
 	end
-	if type(id) ~= "string" or not Config.Upgrades[id] then
+	if type(id) ~= "string" or not Config.Upgrades[id] or Config.Upgrades[id].Hidden then
 		return false, "Unknown upgrade."
 	end
 	local level = data.Upgrades[id]
-	if level >= Config.Upgrades[id].Max then
+	if level >= Config.UpgradeMax(id, data) then
 		return false, "Already maxed out!"
 	end
 	if id == "AATurrets" and level >= Config.MaxAATurrets(data.Rank) then
@@ -3381,7 +3438,10 @@ buyUpgrade = function(player, id, currency)
 	return true
 end
 
-local function rebirth(player)
+-- Normal rebirth: stats (cash, upgrade and skill levels) reset, but everything you
+-- bought stays: skins, weapons, turret types, jets, specials, Auto-Launcher.
+-- Safe rebirth (Robux): keeps your stats and cash as well.
+local function rebirth(player, safe)
 	local data = playerData[player]
 	local plot = playerPlot[player]
 	if not data or not plot then
@@ -3390,6 +3450,13 @@ local function rebirth(player)
 	local cost = Config.RebirthCost(data.Rebirths)
 	if data.Cash < cost then
 		return false, "You need $" .. Config.Format(cost) .. " to rebirth."
+	end
+	if safe then
+		data.Rebirths += 1
+		rebuildAll(plot, data)
+		fire(R.Notify, player, string.format("SAFE REBIRTH! Rebirth %d: x%.1f cash, and you kept everything.", data.Rebirths, Config.RebirthMultiplier(data)))
+		refresh(player)
+		return true
 	end
 	for id in pairs(data.Upgrades) do
 		data.Upgrades[id] = 0
@@ -3475,7 +3542,7 @@ local function loadData(player)
 			end
 		end
 		mergeCounts(data.Upgrades, saved.Upgrades, function(id)
-			return Config.Upgrades[id].Max
+			return Config.UpgradeMax(id, data) -- data.Rebirths is already loaded above
 		end)
 		mergeCounts(data.Specials, saved.Specials)
 		mergeCounts(data.Skills, saved.Skills, function(id)
@@ -3613,9 +3680,8 @@ local function applyOfflineEarnings(data)
 		data.Cash += cash
 		return string.format("Welcome back! You earned $%s, and your Bank filled up by $%s (%s away).", Config.Format(cash), Config.Format(bankGain), formatTime(away))
 	end
-	local uranium = math.floor(ups * away * Config.OfflineRate)
-	data.Uranium += uranium
-	return string.format("Welcome back! Drills mined %s uranium and your Bank filled up by $%s (%s away).", Config.Format(uranium), Config.Format(bankGain), formatTime(away))
+	local _ = ups
+	return string.format("Welcome back! Your Reactor filled up by $%s (%s away).", Config.Format(bankGain), formatTime(away))
 end
 
 ---------------------------------------------------------------------------
@@ -3809,8 +3875,12 @@ MarketplaceService.ProcessReceipt = function(receipt)
 		return Enum.ProductPurchaseDecision.NotProcessedYet
 	end
 	local product = Config.Products[key]
-	if key == "UraniumCrate" then
-		data.Uranium += 1000
+	if product.SafeRebirth then
+		local ok = rebirth(player, true)
+		if not ok then
+			-- not enough cash any more: refund as cash so nobody loses out
+			data.Cash += payoutFor(player) * 40
+		end
 	end
 	if product.Grant then
 		for id, amount in pairs(product.Grant) do
@@ -3864,6 +3934,46 @@ R.LaunchAtRemote.OnServerInvoke = function(player, kind, id)
 		target = { Kind = "Practice" }
 	end
 	return launch(player, target)
+end
+
+-- Aim: pick the exact spot on a target's island. userId 0 = Practice Island.
+-- position nil = clear the aim (random spots again).
+R.SetAimRemote.OnServerInvoke = function(player, userId, position)
+	local plot = playerPlot[player]
+	if not plot then
+		return false, "Still loading..."
+	end
+	local targetPlot
+	if userId == 0 or userId == nil then
+		targetPlot = practicePlot
+		userId = 0
+	elseif type(userId) == "number" then
+		local target = getPlayerById(userId)
+		targetPlot = target and target ~= player and playerPlot[target]
+		if not targetPlot then
+			return false, "That player isn't here."
+		end
+		if isAlly(player, target) then
+			return false, "You can't target your own clan."
+		end
+	else
+		return false, "Pick a target."
+	end
+	plot.Aim = plot.Aim or {}
+	if typeof(position) ~= "Vector3" then
+		plot.Aim[userId] = nil
+		return true
+	end
+	local offset = position - targetPlot.Origin
+	local half = (targetPlot.IslandSize or Config.IslandSize) / 2
+	if math.abs(offset.X) > half or math.abs(offset.Z) > half then
+		return false, "Aim at their island!"
+	end
+	plot.Aim[userId] = Vector3.new(offset.X, 0, offset.Z)
+	plot.TargetUserId = userId
+	plot.LastTarget = userId == 0 and { Kind = "Practice" } or { Kind = "Player", UserId = userId }
+	refresh(player)
+	return true
 end
 
 R.LaunchRemote.OnServerEvent:Connect(function(player)
@@ -4027,7 +4137,27 @@ R.RedeemRemote.OnServerInvoke = function(player, code)
 	return true
 end
 
-R.RebirthRemote.OnServerInvoke = function(player)
+R.RebirthRemote.OnServerInvoke = function(player, safe)
+	if safe == true then
+		-- Safe Rebirth is a Robux product: check the cash requirement, then prompt
+		local data = playerData[player]
+		local product = Config.Products.SafeRebirth
+		if not data then
+			return false, "Still loading..."
+		end
+		local cost = Config.RebirthCost(data.Rebirths)
+		if data.Cash < cost then
+			return false, "You need $" .. Config.Format(cost) .. " to rebirth."
+		end
+		if product.Id == 0 then
+			if RunService:IsStudio() then
+				return rebirth(player, true) -- test it in Studio before the product exists
+			end
+			return false, "Safe Rebirth isn't set up yet."
+		end
+		MarketplaceService:PromptProductPurchase(player, product.Id)
+		return true, "prompted"
+	end
 	return rebirth(player)
 end
 
@@ -4839,13 +4969,11 @@ local function destroyShip(ship)
 		if data and player.Parent and total > 0 then
 			local share = amount / total
 			local cash = math.max(1, math.floor(payoutFor(player) * Config.Airship.RewardPayouts * math.min(1, share * 2)))
-			local uranium = math.max(20, math.floor(Config.Airship.RewardUranium * math.min(1, share * 2) * (1 + data.Upgrades.CountrySize * 0.5)))
 			data.Cash += cash
-			data.Uranium += uranium
 			data.ShipsDowned += 1
 			progressQuest(player, "Ships")
 			addXP(player, math.floor(Config.Airship.XP * math.min(1, share * 2)))
-			fire(R.Notify, player, string.format("Airship down! +$%s, +%s uranium.", Config.Format(cash), Config.Format(uranium)))
+			fire(R.Notify, player, string.format("Airship down! +$%s.", Config.Format(cash)))
 			refresh(player)
 		end
 	end
@@ -4993,7 +5121,7 @@ local function spawnFleet()
 		spawnShip(i, Config.Airship.Count, playerCount)
 	end
 	updateEventState()
-	R.Notify:FireAllClients(string.format("⚠ %d ENEMY AIRSHIPS are attacking! Nuke them from LAUNCH or arm your gun (Q) for cash & uranium!", Config.Airship.Count))
+	R.Notify:FireAllClients(string.format("⚠ %d ENEMY AIRSHIPS are attacking! Nuke them from LAUNCH or arm your gun (Q) for cash!", Config.Airship.Count))
 end
 
 task.spawn(function()
@@ -5038,9 +5166,6 @@ task.spawn(function()
 		for player, data in pairs(playerData) do
 			local plot = playerPlot[player]
 			if plot then
-				if isWorking(plot, "Mine") then
-					data.Uranium += Config.UraniumPerSecond(data) * dt
-				end
 				if isWorking(plot, "Reactor") then
 					data.BankStored = math.min(Config.BankCapacity(data), data.BankStored + Config.ReactorPerSecond(data) * dt)
 				end

@@ -24,6 +24,7 @@ R.NukedByRemote = remote("NukedBy")
 R.RocketCamRemote = remote("RocketCam")
 R.LaunchRemote = remote("Launch")
 R.SetTargetRemote = remote("SetTarget")
+R.SetAimRemote = remote("SetAim")
 R.ShootDownRemote = remote("ShootDown")
 R.LockRemote = remote("Lock")
 R.BuyRemote = remote("Buy")
@@ -261,7 +262,7 @@ scaled(top)
 
 local cashLabel = text({ Position = UDim2.fromOffset(16, 8), Size = UDim2.new(0.4, -16, 0, 40), Font = Enum.Font.GothamBlack, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = GREEN, Text = "$0" }, top)
 local gemLabel = text({ AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 14), Size = UDim2.new(0.28, 0, 0, 28), Font = Enum.Font.GothamBlack, TextColor3 = GREEN, Text = "+$0/s" }, top)
-local uraniumLabel = text({ AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 8), Size = UDim2.new(0.33, -16, 0, 40), Font = Enum.Font.GothamBlack, TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = LIME, Text = URANIUM .. " 0" }, top)
+local uraniumLabel = text({ AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 8), Size = UDim2.new(0.33, -16, 0, 40), Font = Enum.Font.GothamBlack, TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = Color3.fromRGB(220, 140, 255), Text = "" }, top) -- shows rebirths now (uranium is gone)
 local rateLabel = text({ Position = UDim2.fromOffset(16, 52), Size = UDim2.new(1, -32, 0, 18), TextColor3 = Color3.fromRGB(200, 200, 210) }, top)
 local targetLabel = text({ Position = UDim2.fromOffset(16, 74), Size = UDim2.new(1, -32, 0, 22), TextColor3 = GOLD, Text = "Loading..." }, top)
 local defenseLabel = text({ Position = UDim2.fromOffset(16, 100), Size = UDim2.new(1, -32, 0, 18), TextColor3 = BLUE }, top)
@@ -413,19 +414,33 @@ for order, id in ipairs(Config.UpgradeOrder) do
 		end
 	end)
 end
-local rebirthRow, rebirthTitle, rebirthDesc, rebirthButton = makeRow(pages.UPGRADES, 0, 1)
+local rebirthRow, rebirthTitle, rebirthDesc, rebirthButton, safeRebirthButton = makeRow(pages.UPGRADES, 0, 2)
 rebirthRow.AnchorPoint = Vector2.new(0.5, 1)
 rebirthRow.Position = UDim2.new(0.5, 0, 1, -14)
 rebirthRow.Size = UDim2.new(1, -28, 0, 80)
 rebirthRow.BackgroundColor3 = Color3.fromRGB(70, 30, 90)
 outline(rebirthRow, Color3.fromRGB(220, 140, 255), 2)
 rebirthButton.BackgroundColor3 = Color3.fromRGB(220, 140, 255)
-rebirthDesc.Text = string.format("Reset upgrades & cash for +%d%% payouts forever. Skins and weapons are kept.", math.floor(Config.RebirthBonus * 100))
+rebirthDesc.Text = string.format(
+	"+%d%% cash forever and +%d max levels. Resets stats; keeps everything you bought. SAFE keeps it all.",
+	math.floor(Config.RebirthBonus * 100),
+	Config.RebirthExtraLevels
+)
 rebirthButton.Activated:Connect(function()
 	local ok, message = R.RebirthRemote:InvokeServer()
 	if ok then
 		toast("REBIRTH! Your payouts are permanently boosted.", 4, Color3.fromRGB(220, 140, 255))
 	elseif message then
+		toast(message)
+	end
+end)
+safeRebirthButton.BackgroundColor3 = ROBUX
+safeRebirthButton.Text = "SAFE R$" .. Config.Products.SafeRebirth.Price
+safeRebirthButton.Activated:Connect(function()
+	local ok, message = R.RebirthRemote:InvokeServer(true)
+	if ok and message ~= "prompted" then
+		toast("SAFE REBIRTH! Boosted, and you kept everything.", 4, Color3.fromRGB(220, 140, 255))
+	elseif not ok and message then
 		toast(message)
 	end
 end)
@@ -507,9 +522,9 @@ for order, id in ipairs(Config.SpecialOrder) do
 	end)
 end
 
--- GEMS (Robux packs, spins, uranium)
+-- GEMS (Robux packs, spins)
 local gemsList = list(pages.PACKS, UDim2.fromOffset(14, 0), UDim2.new(1, -28, 1, -14))
-for order, key in ipairs({ "CashSmall", "CashMedium", "CashLarge", "Spins3", "Spins10", "UraniumCrate" }) do
+for order, key in ipairs({ "CashSmall", "CashMedium", "CashLarge", "Spins3", "Spins10" }) do
 	local product = Config.Products[key]
 	local _, title, desc, robuxButton = makeRow(gemsList, order, 1)
 	title.Text = product.Name
@@ -926,10 +941,8 @@ local function endRocketCam()
 	end
 end
 skipButton.Activated:Connect(endRocketCam)
-R.RocketCamRemote.OnClientEvent:Connect(function(missile, duration)
-	if player:GetAttribute("Combat") or typeof(missile) ~= "Instance" then
-		return
-	end
+-- Following your nuke is opt-in: a WATCH button shows while it flies.
+local function followRocket(missile, duration)
 	camToken += 1
 	local mine = camToken
 	local camera = workspace.CurrentCamera
@@ -959,7 +972,42 @@ R.RocketCamRemote.OnClientEvent:Connect(function(missile, duration)
 			end
 		end
 	end)
+end
+
+do -- WATCH button (block keeps these locals out of the 200-local limit)
+local watchButton = button({
+	AnchorPoint = Vector2.new(1, 1),
+	Position = UDim2.new(1, -20, 1, -80),
+	Size = UDim2.fromOffset(180, 50),
+	BackgroundColor3 = Color3.fromRGB(230, 120, 40),
+	TextColor3 = WHITE,
+	Text = "🎥 WATCH NUKE",
+	Visible = false,
+	ZIndex = 30,
+}, gui)
+local watchToken = 0
+local watched = nil -- { Missile, Duration, Start }
+R.RocketCamRemote.OnClientEvent:Connect(function(missile, duration)
+	if player:GetAttribute("Combat") or typeof(missile) ~= "Instance" then
+		return
+	end
+	watchToken += 1
+	local mine = watchToken
+	watched = { Missile = missile, Duration = duration, Start = os.clock() }
+	watchButton.Visible = true
+	task.delay(duration, function()
+		if watchToken == mine then
+			watchButton.Visible = false
+		end
+	end)
 end)
+watchButton.Activated:Connect(function()
+	watchButton.Visible = false
+	if watched and watched.Missile.Parent then
+		followRocket(watched.Missile, math.max(0.5, watched.Duration - (os.clock() - watched.Start)))
+	end
+end)
+end
 
 ---------------------------------------------------------------------------
 -- Nuke Skill Tree
@@ -1008,7 +1056,7 @@ for _, id in ipairs(Config.SkillOrder) do
 	local gemBuy = button({ AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 60), Size = UDim2.new(0.45, -6, 0, 36), BackgroundColor3 = ROBUX }, node)
 	skillNodes[id] = { Title = title, Desc = desc, Uranium = uraniumBuy, Gem = gemBuy, Stroke = stroke, Frame = node }
 	uraniumBuy.Activated:Connect(function()
-		local ok, message = R.BuySkillRemote:InvokeServer(id, "Uranium")
+		local ok, message = R.BuySkillRemote:InvokeServer(id, "Cash")
 		if not ok and message then
 			toast(message)
 		end
@@ -1025,7 +1073,7 @@ local function refreshSkills()
 	if not state or not state.Skills then
 		return
 	end
-	skillUranium.Text = URANIUM .. " " .. Config.Format(shownUranium) .. " uranium"
+	skillUranium.Text = "$" .. Config.Format(state.Cash)
 	for id, node in pairs(skillNodes) do
 		local skill = Config.Skills[id]
 		local level = state.Skills[id] or 0
@@ -1059,9 +1107,9 @@ local function refreshSkills()
 		else
 			local cost = Config.SkillCost(id, level)
 			node.Desc.Text = skill.Desc
-			node.Uranium.Text = URANIUM .. " " .. Config.Format(cost)
+			node.Uranium.Text = "$" .. Config.Format(cost)
 			node.Gem.Text = "R$ " .. Config.RobuxUpgradePrice("Skill", id, level)
-			node.Uranium.BackgroundColor3 = shownUranium >= cost and LIME or GREY
+			node.Uranium.BackgroundColor3 = state.Cash >= cost and LIME or GREY
 			node.Gem.BackgroundColor3 = ROBUX
 			node.Stroke.Color = LIME
 		end
@@ -1126,6 +1174,133 @@ local function doLaunch(kind, id)
 	end
 end
 
+local aimButton -- set in the block below
+do
+-- AIM: look down on the target island and click the exact spot to nuke.
+-- Your next launches at that target land there too.
+local aimMarker = make("Part", {
+	Name = "NukeAimMarker",
+	Anchored = true,
+	CanCollide = false,
+	CanQuery = false,
+	CanTouch = false,
+	CastShadow = false,
+	Shape = Enum.PartType.Cylinder,
+	Size = Vector3.new(0.4, 14, 14),
+	Color = RED,
+	Material = Enum.Material.Neon,
+	Transparency = 1,
+}, workspace)
+local aimBanner = text({
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0, 150),
+	Size = UDim2.fromOffset(620, 44),
+	BackgroundTransparency = 0.15,
+	BackgroundColor3 = Color3.fromRGB(120, 20, 20),
+	Font = Enum.Font.GothamBlack,
+	TextColor3 = WHITE,
+	Text = "CLICK WHERE TO NUKE  •  Right-click: random spot",
+	Visible = false,
+	ZIndex = 40,
+}, gui)
+corner(aimBanner, 10)
+local aimCancel = button({
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0, 202),
+	Size = UDim2.fromOffset(200, 44),
+	BackgroundColor3 = GREY,
+	Text = "RANDOM SPOT",
+	Visible = false,
+	ZIndex = 40,
+}, gui)
+local aiming = nil -- { Kind, Id, Origin, Size }
+
+local function endAim()
+	aiming = nil
+	aimBanner.Visible = false
+	aimCancel.Visible = false
+	local camera = workspace.CurrentCamera
+	camera.CameraType = Enum.CameraType.Custom
+end
+
+local function startAim(kind, id, origin, size)
+	windows.Launch.Visible = false
+	aiming = { Kind = kind, Id = id, Origin = origin, Size = size }
+	aimBanner.Visible = true
+	aimCancel.Visible = true
+	local camera = workspace.CurrentCamera
+	camera.CameraType = Enum.CameraType.Scriptable
+	camera.CFrame = CFrame.lookAt(origin + Vector3.new(0, size * 1.05, size * 0.45), origin)
+end
+
+local function finishAim(position)
+	local info = aiming
+	if not info then
+		return
+	end
+	endAim()
+	local userId = info.Kind == "Practice" and 0 or info.Id
+	local ok, message = R.SetAimRemote:InvokeServer(userId, position)
+	if not ok then
+		toast(message or "Couldn't aim there.")
+		return
+	end
+	if position then
+		aimMarker.CFrame = CFrame.new(position + Vector3.new(0, 0.3, 0)) * CFrame.Angles(0, 0, math.rad(90))
+		aimMarker.Transparency = 0.35
+		task.delay(6, function()
+			aimMarker.Transparency = 1
+		end)
+	end
+	doLaunch(info.Kind, info.Id)
+end
+
+aimCancel.Activated:Connect(function()
+	finishAim(nil)
+end)
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if not aiming or processed then
+		return
+	end
+	if input.UserInputType == Enum.UserInputType.MouseButton2 or input.KeyCode == Enum.KeyCode.Escape then
+		finishAim(nil)
+	elseif input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		local camera = workspace.CurrentCamera
+		local ray = camera:ViewportPointToRay(input.Position.X, input.Position.Y)
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { player.Character, aimMarker }
+		local result = workspace:Raycast(ray.Origin, ray.Direction * 2000, params)
+		if result then
+			local offset = result.Position - aiming.Origin
+			local half = aiming.Size / 2
+			if math.abs(offset.X) <= half and math.abs(offset.Z) <= half then
+				finishAim(Vector3.new(result.Position.X, aiming.Origin.Y, result.Position.Z))
+				return
+			end
+		end
+		toast("Click on their island!")
+	end
+end)
+
+-- adds a third button to a launch-menu row
+aimButton = function(row, kind, id, origin, size, blocked)
+	local b = button({
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -10 - 2 * 128, 0.5, 0),
+		Size = UDim2.fromOffset(100, 50),
+		BackgroundColor3 = blocked and GREY or Color3.fromRGB(255, 200, 60),
+		Text = "🎯 AIM",
+	}, row)
+	b.Activated:Connect(function()
+		if not blocked and origin then
+			startAim(kind, id, origin, size)
+		end
+	end)
+end
+end
+
 local function openLaunchMenu()
 	if not state then
 		return
@@ -1138,7 +1313,7 @@ local function openLaunchMenu()
 		row.BackgroundColor3 = Color3.fromRGB(70, 20, 20)
 		title.Text = "✈ Enemy Airship #" .. ship.Id
 		title.TextColor3 = Color3.fromRGB(255, 120, 100)
-		desc.Text = string.format("HP %d / %d  •  cash + uranium reward", ship.HP, ship.MaxHP)
+		desc.Text = string.format("HP %d / %d  •  cash reward", ship.HP, ship.MaxHP)
 		fireButton.Text = "NUKE IT"
 		fireButton.BackgroundColor3 = RED
 		fireButton.TextColor3 = WHITE
@@ -1149,7 +1324,10 @@ local function openLaunchMenu()
 	for _, target in ipairs(state.Targets or {}) do
 		order += 1
 		local blocked = target.Ally or target.Shielded
-		local _, title, desc, fireButton, rideButtonRow = makeRow(launchList, order, 2)
+		local targetRow, title, desc, fireButton, rideButtonRow = makeRow(launchList, order, 2)
+		aimButton(targetRow, "Player", target.UserId, target.Origin, target.IslandSize or Config.IslandSize, blocked)
+		title.Size = UDim2.new(1, -390, 0, 28)
+		desc.Size = UDim2.new(1, -390, 0, 26)
 		title.Text = target.Name
 		desc.Text = target.Ally and "Clanmate" or (target.Shielded and "Shielded" or string.format("%s  •  Tier %d  •  AA %d%%", target.Country, target.Tier, math.floor(target.Intercept * 100)))
 		fireButton.Text = "LAUNCH"
@@ -1169,7 +1347,10 @@ local function openLaunchMenu()
 		end)
 	end
 	order += 1
-	local _, title, desc, practiceButton = makeRow(launchList, order, 1)
+	local practiceRow, title, desc, practiceButton = makeRow(launchList, order, 1)
+	aimButton(practiceRow, "Practice", nil, state.PracticeOrigin, state.PracticeSize or 160, false)
+	title.Size = UDim2.new(1, -390, 0, 28)
+	desc.Size = UDim2.new(1, -390, 0, 26)
 	title.Text = "Practice Island"
 	desc.Text = "Safe target in the middle of the ring"
 	practiceButton.Text = "LAUNCH"
@@ -1273,9 +1454,7 @@ local function refresh()
 	rankLabel.Text = string.format("RANK %d  •  %s / %s XP  •  %d nuke station%s, %d AA slots", state.Rank, Config.Format(state.XP), Config.Format(state.XPToNext), state.MaxStations, state.MaxStations == 1 and "" or "s", state.MaxAA)
 	gemLabel.Text = "+$" .. Config.Format(state.ReactorPS) .. "/s"
 	rateLabel.Text = string.format(
-		"Uranium +%s %s/s (skill tree)  •  Reactor $%s / $%s  •  x%.1f cash",
-		formatRate(state.UPS),
-		URANIUM,
+		"Reactor $%s / $%s  •  x%.1f cash",
 		Config.Format(state.BankStored),
 		Config.Format(state.BankCapacity),
 		state.Multiplier
@@ -1293,8 +1472,9 @@ local function refresh()
 	for id, row in pairs(upgradeRows) do
 		local info = Config.Upgrades[id]
 		local level = state.Upgrades[id] or 0
-		row.Title.Text = info.Max == 1 and (info.Name .. (level >= 1 and "  (OWNED)" or "")) or string.format("%s  (Lv %d/%d)", info.Name, level, info.Max)
-		if level >= info.Max then
+		local max = Config.UpgradeMax(id, state)
+		row.Title.Text = max == 1 and (info.Name .. (level >= 1 and "  (OWNED)" or "")) or string.format("%s  (Lv %d/%d)", info.Name, level, max)
+		if level >= max then
 			row.Cash.Text = "MAX"
 			row.Gem.Text = "MAX"
 			row.Cash.BackgroundColor3 = GREY
@@ -1447,8 +1627,7 @@ RunService.RenderStepped:Connect(function(dt)
 		return
 	end
 	local t = workspace:GetServerTimeNow()
-	shownUranium += state.UPS * dt
-	uraniumLabel.Text = URANIUM .. " " .. Config.Format(shownUranium)
+	uraniumLabel.Text = (state.Rebirths or 0) > 0 and string.format("★ R%d", state.Rebirths) or ""
 
 	local shieldLeft = state.ShieldUntil - t
 	defenseLabel.Text = string.format(
@@ -1504,7 +1683,7 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 	rideButton.Text = remaining > 0 and ("🚀 RIDE " .. clock(remaining)) or "🚀 RIDE IT"
 	if windows.Skills.Visible then
-		skillUranium.Text = URANIUM .. " " .. Config.Format(shownUranium) .. " uranium"
+		skillUranium.Text = "$" .. Config.Format(state.Cash)
 	end
 
 	local weaponsReady = t >= state.SpecialReadyAt

@@ -20,9 +20,14 @@ Config.SessionLockSeconds = 120 -- how long another server's lock is respected
 Config.OfflineRate = 0.5
 Config.AutosaveInterval = 60
 
-Config.RebirthBaseCost = 100000
-Config.RebirthGrowth = 4
+-- Rebirth resets your stats (upgrade and skill levels, cash) but keeps everything you
+-- bought (skins, weapons, turret types, jets, specials). Each rebirth gives a bigger
+-- multiplier and raises the level cap of the big upgrades so you can go further.
+-- Safe Rebirth (Robux) keeps your stats and cash too.
+Config.RebirthBaseCost = 1e9
+Config.RebirthGrowth = 40
 Config.RebirthBonus = 0.5
+Config.RebirthExtraLevels = 10 -- extra max levels per rebirth for upgrades marked Rebirth = true
 
 -- Shields
 Config.JoinShield = 120
@@ -94,8 +99,6 @@ Config.Countries = {
 ---------------------------------------------------------------------------
 Config.UpgradeOrder = {
 	"CountrySize",
-	"Drills",
-	"DrillSpeed",
 	"Reactor",
 	"Bank",
 	"AATurrets",
@@ -105,23 +108,25 @@ Config.UpgradeOrder = {
 	"Boat",
 }
 
+-- Cash is everything: the Reactor makes it, every upgrade costs it.
+-- Costs grow ~75% a level (Reactor Lv 40 is ~700B), income grows almost as fast.
 Config.Upgrades = {
-	CountrySize = { Name = "Country Tier", Desc = "Grow your country's city: bigger payouts.", Max = 9, BaseCost = 600, Growth = 4.2 },
-	Drills = { Name = "Uranium Drill", Desc = "Another drill. More uranium every second.", Max = 11, BaseCost = 50, Growth = 1.65 },
-	DrillSpeed = { Name = "Drill Speed", Desc = "+25% uranium from every drill.", Max = 20, BaseCost = 120, Growth = 1.7 },
-	Reactor = { Name = "Reactor", Desc = "Makes cash every second. Collect it at the Reactor.", Max = 100, BaseCost = 300, Growth = 1.15 },
-	Bank = { Name = "Reactor Storage", Desc = "Reactor holds +1 minute of cash before you collect.", Max = 20, BaseCost = 400, Growth = 1.6 },
-	AATurrets = { Name = "Anti-Air Turret", Desc = "+9% chance to shoot down incoming nukes.", Max = 8, BaseCost = 1000, Growth = 2 },
-	TurretPower = { Name = "Turret Power", Desc = "+0.4% shoot-down chance. New turret design every 10 levels.", Max = 100, BaseCost = 1500, Growth = 1.16 },
-	TroopTurrets = { Name = "Anti-Troop Turret", Desc = "Gun turret that shoots raiders.", Max = 6, BaseCost = 1500, Growth = 2.1 },
-	Soldiers = { Name = "Soldier Squad", Desc = "Soldiers guard your vault from raiders.", Max = 12, BaseCost = 700, Growth = 1.8 },
-	Boat = { Name = "Raid Boat", Desc = "Faster boat, +0.5s raid time. New warship every 10 levels.", Max = 100, BaseCost = 2000, Growth = 1.17 },
+	CountrySize = { Name = "Country Tier", Desc = "Grow your country's city: bigger nuke payouts.", Max = 9, BaseCost = 5000, Growth = 200 },
+	Reactor = { Name = "Reactor", Desc = "Makes cash every second. Collect it at the Reactor.", Max = 100, BaseCost = 130, Growth = 1.75, Rebirth = true },
+	Bank = { Name = "Reactor Storage", Desc = "Reactor holds +1 minute of cash before you collect.", Max = 20, BaseCost = 1000, Growth = 3.5 },
+	AATurrets = { Name = "Anti-Air Turret", Desc = "+9% chance to shoot down incoming nukes.", Max = 8, BaseCost = 2000, Growth = 8 },
+	TurretPower = { Name = "Turret Power", Desc = "+0.4% shoot-down chance. New turret design every 10 levels.", Max = 100, BaseCost = 1500, Growth = 1.6, Rebirth = true },
+	TroopTurrets = { Name = "Anti-Troop Turret", Desc = "Gun turret that shoots raiders.", Max = 6, BaseCost = 3000, Growth = 10 },
+	Soldiers = { Name = "Soldier Squad", Desc = "Soldiers guard your vault from raiders.", Max = 12, BaseCost = 1500, Growth = 5 },
+	Boat = { Name = "Raid Boat", Desc = "Faster boat, +0.5s raid time. New warship every 10 levels.", Max = 100, BaseCost = 2000, Growth = 1.6, Rebirth = true },
+	-- old uranium upgrades: kept only so old saves load; not sold any more
+	Drills = { Name = "Uranium Drill", Desc = "", Max = 0, BaseCost = 0, Growth = 1, Hidden = true },
+	DrillSpeed = { Name = "Drill Speed", Desc = "", Max = 0, BaseCost = 0, Growth = 1, Hidden = true },
 }
 
 -- Which building's pads sell which upgrades
 Config.BuildingUpgrades = {
 	Launch = { "CountrySize" },
-	Mine = { "Drills", "DrillSpeed" },
 	Reactor = { "Reactor" },
 	Bank = { "Bank" },
 	AirDefense = { "AATurrets", "TurretPower" },
@@ -139,7 +144,7 @@ Config.BuildingNames = {
 }
 
 ---------------------------------------------------------------------------
--- Nuke Skill Tree (paid with uranium, or gems). Grid = where the node sits
+-- Nuke Skill Tree (paid with cash, or gems). Cash cost = BaseCost x SkillCashScale x Growth^(level x 1.6). Grid = where the node sits
 -- in the tree window (column, row). Requires = { { node, level } ... }
 ---------------------------------------------------------------------------
 Config.SkillOrder = { "Yield", "Radius", "Demolition", "Reload", "Salvo", "Speed", "Stealth", "AutoLaunch" }
@@ -166,8 +171,8 @@ Config.Airship = {
 	TurretDamage = 4, -- per anti-air turret level, per volley
 	BombEvery = 3,
 	BombDamage = 10, -- to a building
-	RewardPayouts = 6, -- cash per ship = this many of your nuke payouts
-	RewardUranium = 120, -- per ship
+	RewardPayouts = 10, -- cash per ship = this many of your nuke payouts
+	RewardUranium = 0, -- uranium is gone; ships pay cash
 	XP = 50, -- per ship
 	NukeDamage = 150, -- per nuke that hits a ship (x warhead yield)
 }
@@ -321,12 +326,13 @@ Config.Specials = {
 -- (your game > Monetization > Developer Products) and paste the IDs here.
 -- Id = 0 means "not set up yet".
 ---------------------------------------------------------------------------
-Config.ProductOrder = { "Airstrike", "Barrage", "Hannibal", "UraniumCrate", "CashSmall", "CashMedium", "CashLarge", "Spins3", "Spins10", "Revenge" }
+Config.ProductOrder = { "Airstrike", "Barrage", "Hannibal", "SafeRebirth", "CashSmall", "CashMedium", "CashLarge", "Spins3", "Spins10", "Revenge" }
 Config.Products = {
 	Airstrike = { Id = 0, Name = "3x Airstrike", Price = 49, Grant = { Airstrike = 3 } },
 	Barrage = { Id = 0, Name = "Nuclear Barrage", Price = 99, Grant = { Barrage = 1 } },
 	Hannibal = { Id = 0, Name = "Hannibal Directive", Price = 249, Grant = { Hannibal = 1 } },
-	UraniumCrate = { Id = 0, Name = "Uranium Crate", Price = 25, Desc = "1,000 uranium for nuke skills." },
+	UraniumCrate = { Id = 0, Name = "Uranium Crate", Price = 25, Desc = "Gives cash (uranium is gone).", CashPayouts = 10 },
+	SafeRebirth = { Id = 0, Name = "Safe Rebirth", Price = 199, Desc = "Rebirth and KEEP your cash, upgrades and skills.", SafeRebirth = true },
 	-- Cash packs scale with your progress (worth N of your nuke payouts)
 	CashSmall = { Id = 0, Name = "Cash Pack", Price = 49, CashPayouts = 30 },
 	CashMedium = { Id = 0, Name = "Cash Crate", Price = 199, CashPayouts = 150 },
@@ -398,7 +404,7 @@ Config.CountrySkins = {
 -- Wheel prizes. Weight = how likely. Duplicate skins turn into gems.
 Config.WheelPrizes = {
 	{ Kind = "Cash", Payouts = 20, Weight = 28, Rarity = "Common" },
-	{ Kind = "Uranium", Amount = 150, Weight = 16, Rarity = "Common" },
+	{ Kind = "Cash", Payouts = 15, Weight = 16, Rarity = "Common" },
 	{ Kind = "Cash", Payouts = 10, Weight = 18, Rarity = "Common" },
 	{ Kind = "Cash", Payouts = 80, Weight = 8, Rarity = "Rare" },
 	{ Kind = "Cash", Payouts = 40, Weight = 5, Rarity = "Rare" },
@@ -427,7 +433,7 @@ Config.WheelPrizes = {
 Config.DuplicatePayouts = { Common = 5, Rare = 20, Epic = 50, Legendary = 120, Mythic = 300 } -- duplicate skin = this many nuke payouts in cash
 
 Config.Codes = {
-	NUKE = { Cash = 500, Uranium = 50 },
+	NUKE = { Cash = 500 },
 	BOOM = { Specials = { Airstrike = 1 } },
 	HANNIBAL = { Specials = { Hannibal = 1 } },
 	SPIN = { Spins = 2 },
@@ -510,13 +516,21 @@ function Config.DrillCount(data)
 	return 1 + data.Upgrades.Drills
 end
 
+Config.SkillCashScale = 100
+
+-- uranium-era price, used for gem prices
+local function skillBaseCost(id, level)
+	local s = Config.Skills[id]
+	return s.BaseCost * (s.Growth ^ level)
+end
+
 function Config.SkillCost(id, level)
 	local s = Config.Skills[id]
-	return math.floor(s.BaseCost * (s.Growth ^ level))
+	return math.floor(s.BaseCost * Config.SkillCashScale * (s.Growth ^ (level * 1.6)))
 end
 
 function Config.SkillGemCost(id, level)
-	return math.max(2, math.ceil(Config.SkillCost(id, level) ^ 0.5))
+	return math.max(2, math.ceil(skillBaseCost(id, level) ^ 0.5))
 end
 
 function Config.SkillUnlocked(data, id)
@@ -549,7 +563,16 @@ function Config.StealthReduction(data)
 end
 
 function Config.UraniumPerSecond(data)
-	return Config.DrillCount(data) * (1 + 0.25 * data.Upgrades.DrillSpeed)
+	return 0 -- uranium mines were removed: cash from the Reactor runs the economy
+end
+
+-- Max level of an upgrade; big upgrades go further with every rebirth
+function Config.UpgradeMax(id, data)
+	local u = Config.Upgrades[id]
+	if u.Rebirth and data then
+		return u.Max + Config.RebirthExtraLevels * (data.Rebirths or 0)
+	end
+	return u.Max
 end
 
 function Config.RebirthMultiplier(data)
@@ -560,12 +583,22 @@ function Config.Multiplier(data)
 	return (1 + 0.5 * data.Skills.Yield) * Config.RebirthMultiplier(data)
 end
 
+-- Reactor cash per second before multipliers
+function Config.ReactorBase(level)
+	if level <= 0 then
+		return 0
+	end
+	return 2 * (1.73 ^ level)
+end
+
+-- One nuke = your country's value plus ~25 seconds of Reactor output, times your multipliers
 function Config.Payout(data)
-	return math.floor(Config.Country(data).Value * Config.PayoutScale * Config.Multiplier(data))
+	local base = Config.Country(data).Value * Config.PayoutScale + Config.ReactorBase(data.Upgrades.Reactor) * 25
+	return math.floor(base * Config.Multiplier(data))
 end
 
 function Config.NukeCost(data)
-	return Config.Country(data).Cost
+	return 0
 end
 
 function Config.Cooldown(data)
@@ -573,11 +606,7 @@ function Config.Cooldown(data)
 end
 
 function Config.ReactorPerSecond(data)
-	local level = data.Upgrades.Reactor
-	if level <= 0 then
-		return 0
-	end
-	return 4 * level * (1.07 ^ level) * Config.RebirthMultiplier(data)
+	return Config.ReactorBase(data.Upgrades.Reactor) * Config.RebirthMultiplier(data)
 end
 
 function Config.BankCapacity(data)
@@ -650,11 +679,11 @@ Config.DailyCooldown = 20 * 3600 -- can claim again after 20h
 Config.DailyStreakBreak = 48 * 3600 -- streak resets if you miss more than 48h
 Config.DailyRewards = {
 	{ Payouts = 10, Text = "Cash" },
-	{ Uranium = 250, Text = "Uranium" },
+	{ Payouts = 15, Text = "Cash" },
 	{ Payouts = 25, Text = "Cash" },
 	{ Spins = 1, Text = "1 Spin" },
-	{ Payouts = 50, Uranium = 500, Text = "Cash + Uranium" },
-	{ Uranium = 1500, Text = "Big Uranium" },
+	{ Payouts = 50, Text = "Big Cash" },
+	{ Payouts = 80, Spins = 1, Text = "Cash + Spin" },
 	{ Payouts = 150, Spins = 2, Text = "JACKPOT" },
 }
 
@@ -673,7 +702,7 @@ Config.Quests = {
 }
 Config.QuestOrder = { "Nukes", "PlayerHits", "Ships", "Collect", "Upgrades", "Skills", "Plunder" }
 Config.QuestRewardPayouts = { 8, 20, 45 } -- by difficulty
-Config.QuestRewardUranium = { 100, 250, 600 }
+Config.QuestRewardUranium = { 0, 0, 0 } -- uranium is gone
 
 ---------------------------------------------------------------------------
 -- Tutorial for new players
@@ -682,7 +711,7 @@ Config.Tutorial = {
 	{ Quest = "Nukes", Text = "Press LAUNCH and pick the Practice Island to fire your first nuke!" },
 	{ Quest = "ReactorUpgrade", Text = "Follow the arrow to the Reactor station and press E to upgrade it. It makes cash!" },
 	{ Quest = "Collect", Text = "Your Reactor is filling up. Go to the yellow COLLECT pad and hold E!" },
-	{ Quest = "Skills", Text = "Open SKILLS and spend uranium on your first nuke skill." },
+	{ Quest = "Skills", Text = "Open SKILLS and spend cash on your first nuke skill." },
 	{ Quest = "PlayerHits", Text = "Last step: LAUNCH at another player's country to earn more!" },
 }
 Config.TutorialRewardPayouts = 3
@@ -698,7 +727,7 @@ Config.War = {
 	PayoutMultiplier = 2, -- nukes on your war enemy pay double
 	Score = { NukeHit = 1, Wreck = 3, Plunder = 2, ShootDown = 1 },
 	PrizePayouts = 60, -- winner's prize in nuke payouts
-	PrizeUranium = 800,
+	PrizeUranium = 0,
 	LoserPayouts = 10, -- consolation for taking part
 }
 
