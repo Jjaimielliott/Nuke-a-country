@@ -46,7 +46,8 @@ local player = Players.LocalPlayer
 local combat = nil -- "Raid", "Defend" or nil
 local firing = false
 local lastShot = 0
-local sprinting = false
+local sprinting = true -- RIVALS-style: you run fast by default (Shift / SPRINT toggles walking)
+local feel -- RIVALS feel: speed lines, FOV, double jump, sway (defined below)
 local sliding = false
 local slideStart = 0
 local slideDir = Vector3.zero
@@ -142,7 +143,7 @@ local hint = make("TextLabel", {
 	TextScaled = true,
 	TextColor3 = Color3.fromRGB(230, 230, 230),
 	TextStrokeTransparency = 0.4,
-	Text = "Click: shoot  •  1-4: weapons (V / F melee)  •  Shift: sprint  •  C / Ctrl: slide  •  R: reload  •  H: return home",
+	Text = "Click: shoot  •  1-4: weapons (V / F melee)  •  Shift: walk/run  •  Space x2: double jump  •  C / Ctrl: slide  •  R: reload  •  H: return home",
 }, gui)
 
 local weaponLabel = make("TextLabel", {
@@ -338,7 +339,7 @@ local function endSlide()
 		PoseRemote:FireServer("Slide", false)
 	end
 	sliding = false
-	slideReadyAt = os.clock() + 0.35
+	slideReadyAt = os.clock() + 0.6
 end
 
 -- Reloading
@@ -400,7 +401,6 @@ end
 local function exitCombat()
 	combat = nil
 	firing = false
-	sprinting = false
 	momentum = nil
 	endSlide()
 	player.CameraMode = Enum.CameraMode.Classic
@@ -615,7 +615,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	-- RIVALS-style movement everywhere: Shift sprints, C / Ctrl slides,
 	-- jump out of a slide to keep the speed
 	if not processed and input.KeyCode == Enum.KeyCode.LeftShift then
-		sprinting = true
+		sprinting = not sprinting
 		return
 	elseif not processed and (input.KeyCode == Enum.KeyCode.C or input.KeyCode == Enum.KeyCode.LeftControl) then
 		trySlide()
@@ -640,8 +640,6 @@ end)
 UserInputService.InputEnded:Connect(function(input)
 	if input.UserInputType == Enum.UserInputType.MouseButton1 then
 		firing = false
-	elseif input.KeyCode == Enum.KeyCode.LeftShift then
-		sprinting = false
 	end
 end)
 
@@ -666,6 +664,7 @@ do
 	end
 	local slideButton = moveButton("SLIDE (C)", UDim2.new(1, -16, 1, -134), Color3.fromRGB(60, 120, 200))
 	local sprintButton = moveButton("SPRINT (⇧)", UDim2.new(1, -16, 1, -84), Color3.fromRGB(60, 160, 90))
+	sprintButton.BackgroundTransparency = 0
 	slideButton.Activated:Connect(trySlide)
 	local reloadButton = moveButton("RELOAD (R)", UDim2.new(1, -16, 1, -184), Color3.fromRGB(200, 140, 40))
 	reloadButton.Activated:Connect(startReload)
@@ -716,6 +715,186 @@ if touchButtons.Fire then
 end
 
 ---------------------------------------------------------------------------
+-- RIVALS feel: speed lines, FOV kick, double jump, camera roll, gun sway,
+-- and the movement icons (slide + jump feathers) bottom-left.
+---------------------------------------------------------------------------
+do
+	feel = { Sway = CFrame.new() }
+	local AIR_JUMPS = 1
+	local airJumps = AIR_JUMPS
+	local lastJump = 0
+	local fov = 70
+	local roll = 0
+	local swayYaw, swayPitch = 0, 0
+	local lastLook = nil
+
+	local feelGui = make("ScreenGui", { Name = "MoveFeel", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 3 }, player:WaitForChild("PlayerGui"))
+
+	-- speed lines: thin white streaks that shoot in from the screen edges
+	local lines = {}
+	for i = 1, 18 do
+		lines[i] = make("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BorderSizePixel = 0,
+			BackgroundTransparency = 1,
+			Size = UDim2.fromOffset(160, 3),
+		}, feelGui)
+		lines[i]:SetAttribute("Life", math.random())
+	end
+	local function respawnLine(line)
+		local angle = math.random() * math.pi * 2
+		local dist = 0.42 + math.random() * 0.12
+		line.Position = UDim2.fromScale(0.5 + math.cos(angle) * dist, 0.5 + math.sin(angle) * dist * 0.9)
+		line.Rotation = math.deg(angle)
+		line.Size = UDim2.fromOffset(90 + math.random() * 160, math.random(2, 4))
+		line:SetAttribute("Life", 0)
+		line:SetAttribute("Angle", angle)
+		line:SetAttribute("Dist", dist)
+	end
+
+	-- movement icons: slide (with cooldown) and air-jump feathers
+	local icons = make("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 16, 1, -70), Size = UDim2.fromOffset(170, 48), BackgroundTransparency = 1 }, feelGui)
+	local function icon(x, glyph)
+		local label = make("TextLabel", {
+			Position = UDim2.fromOffset(x, 0),
+			Size = UDim2.fromOffset(48, 48),
+			BackgroundColor3 = Color3.fromRGB(20, 24, 34),
+			BackgroundTransparency = 0.35,
+			Font = Enum.Font.GothamBlack,
+			TextScaled = true,
+			TextColor3 = Color3.new(1, 1, 1),
+			Text = glyph,
+		}, icons)
+		make("UICorner", { CornerRadius = UDim.new(0, 10) }, label)
+		make("UIPadding", { PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6), PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6) }, label)
+		local cooldown = make("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.fromScale(1, 0), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.45, BorderSizePixel = 0, ZIndex = 2 }, label)
+		make("UICorner", { CornerRadius = UDim.new(0, 10) }, cooldown)
+		return label, cooldown
+	end
+	local slideIcon, slideCooldown = icon(0, "⤵")
+	local featherIcons = {}
+	for i = 1, AIR_JUMPS + 1 do
+		featherIcons[i] = icon(56 * i, "🪶")
+	end
+
+	-- double jump: jump again in mid-air
+	local function airJump()
+		local _, humanoid, root = getCharacter()
+		if not humanoid or not root or humanoid.Health <= 0 then
+			return
+		end
+		local t = os.clock()
+		if humanoid.FloorMaterial ~= Enum.Material.Air or t - lastJump < 0.2 or airJumps <= 0 then
+			return
+		end
+		airJumps -= 1
+		lastJump = t
+		local v = root.AssemblyLinearVelocity
+		local push = humanoid.MoveDirection * math.max(Vector3.new(v.X, 0, v.Z).Magnitude, Config.CombatSprintSpeed)
+		root.AssemblyLinearVelocity = Vector3.new(push.X, humanoid.JumpPower > 0 and humanoid.JumpPower or 50, push.Z)
+		humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+	end
+	-- keyboard: a fresh Space press in mid-air; phones: the jump button (JumpRequest)
+	UserInputService.InputBegan:Connect(function(input, processed)
+		if not processed and input.KeyCode == Enum.KeyCode.Space then
+			airJump()
+		end
+	end)
+	UserInputService.JumpRequest:Connect(function()
+		if UserInputService.KeyboardEnabled then
+			return
+		end
+		local _, humanoid = getCharacter()
+		if humanoid and humanoid.FloorMaterial == Enum.Material.Air then
+			airJump()
+		end
+	end)
+
+	-- the camera rolls into strafes and slides (first person only)
+	RunService:BindToRenderStep("RivalsCameraRoll", Enum.RenderPriority.Camera.Value + 1, function()
+		if combat and math.abs(roll) > 0.001 then
+			local camera = workspace.CurrentCamera
+			camera.CFrame = camera.CFrame * CFrame.Angles(0, 0, roll)
+		end
+	end)
+
+	RunService.RenderStepped:Connect(function(dt)
+		local camera = workspace.CurrentCamera
+		local _, humanoid, root = getCharacter()
+		if not camera or not humanoid or not root then
+			return
+		end
+		local velocity = root.AssemblyLinearVelocity
+		local flat = Vector3.new(velocity.X, 0, velocity.Z)
+		local speed = flat.Magnitude
+		local t = os.clock()
+		if humanoid.FloorMaterial ~= Enum.Material.Air then
+			airJumps = AIR_JUMPS
+		end
+
+		-- FOV opens up the faster you go
+		local fast = math.clamp((speed - 18) / 32, 0, 1)
+		local targetFov = 70 + fast * 14 + (sliding and 6 or 0)
+		fov += (targetFov - fov) * math.min(dt * 8, 1)
+		camera.FieldOfView = fov
+
+		-- speed lines
+		local strength = math.clamp((speed - 24) / 26, 0, 1)
+		for _, line in ipairs(lines) do
+			local life = line:GetAttribute("Life") + dt * (2.2 + strength * 2)
+			if life >= 1 then
+				respawnLine(line)
+				life = 0
+			end
+			line:SetAttribute("Life", life)
+			local angle = line:GetAttribute("Angle") or 0
+			local dist = (line:GetAttribute("Dist") or 0.45) + life * 0.12
+			line.Position = UDim2.fromScale(0.5 + math.cos(angle) * dist, 0.5 + math.sin(angle) * dist * 0.9)
+			line.BackgroundTransparency = 1 - strength * 0.55 * math.sin(life * math.pi)
+		end
+
+		-- camera roll: lean into strafes, more when sliding
+		local side = camera.CFrame.RightVector:Dot(flat) / math.max(Config.CombatSprintSpeed, 1)
+		local targetRoll = math.rad(-2.5) * math.clamp(side, -1, 1) + (sliding and math.rad(-5) or 0)
+		roll += (targetRoll - roll) * math.min(dt * 10, 1)
+
+		-- gun sway: the gun lags behind your aim and tilts as you strafe
+		local look = camera.CFrame.LookVector
+		if lastLook then
+			local yawDelta = math.atan2(look.X, look.Z) - math.atan2(lastLook.X, lastLook.Z)
+			if yawDelta > math.pi then
+				yawDelta -= math.pi * 2
+			elseif yawDelta < -math.pi then
+				yawDelta += math.pi * 2
+			end
+			local pitchDelta = math.asin(math.clamp(look.Y, -1, 1)) - math.asin(math.clamp(lastLook.Y, -1, 1))
+			swayYaw = math.clamp(swayYaw + yawDelta * 0.6, -0.25, 0.25)
+			swayPitch = math.clamp(swayPitch + pitchDelta * 0.6, -0.2, 0.2)
+		end
+		lastLook = look
+		swayYaw -= swayYaw * math.min(dt * 9, 1)
+		swayPitch -= swayPitch * math.min(dt * 9, 1)
+		-- running: the gun lowers and turns in a little (like RIVALS)
+		local run = (sprinting and not sliding) and fast or 0
+		feel.Sway = CFrame.new(-swayYaw * 0.8 - run * 0.12, -swayPitch * 0.6 - run * 0.18, run * 0.1)
+			* CFrame.Angles(swayPitch * 0.8 - run * math.rad(6), swayYaw * 0.9 + run * math.rad(12), side * math.rad(-6) + swayYaw * 0.6)
+
+		-- icons
+		local cooldownLeft = math.clamp((slideReadyAt - t) / 0.6, 0, 1)
+		slideCooldown.Size = UDim2.fromScale(1, cooldownLeft)
+		slideIcon.BackgroundColor3 = sliding and Color3.fromRGB(60, 140, 255) or Color3.fromRGB(20, 24, 34)
+		local grounded = humanoid.FloorMaterial ~= Enum.Material.Air
+		for i, label in ipairs(featherIcons) do
+			-- feather 1 = your normal jump, the rest = air jumps left
+			local available = (i == 1 and grounded) or (i > 1 and airJumps >= i - 1)
+			label.TextTransparency = available and 0 or 0.65
+		end
+		icons.Visible = armed() or combat ~= nil
+	end)
+end
+
+---------------------------------------------------------------------------
 -- Every frame
 ---------------------------------------------------------------------------
 -- Movement (sprint, slide, slide-jump momentum, camera dip). Runs in and out of combat.
@@ -755,7 +934,7 @@ local function moveStep(dt, t, humanoid, root)
 	end
 
 	-- Camera dips while sliding
-	local targetOffset = sliding and Vector3.new(0, -1.8, 0) or Vector3.zero
+	local targetOffset = sliding and Vector3.new(0, -2.4, 0) or Vector3.zero
 	humanoid.CameraOffset = humanoid.CameraOffset:Lerp(targetOffset, math.min(dt * 12, 1))
 
 	return velocity
@@ -838,6 +1017,9 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 		if sliding then
 			anchor = anchor * CFrame.Angles(0, 0, math.rad(14)) * CFrame.new(-0.15, 0.1, 0)
+		end
+		if feel then
+			anchor = anchor * feel.Sway
 		end
 		if viewmodel.Melee then
 			-- blade held up and to the right, sweeps across on a swing
