@@ -174,17 +174,121 @@ Config.Airship = {
 
 ---------------------------------------------------------------------------
 -- Personal weapons: shoot airships any time (Q to arm), and fight in raids.
--- Loadout has 2 slots (keys 1 and 2). Each weapon upgrades with cash.
+-- Loadout slots: 1 Primary, 2 Special, 3 Heavy, 4 Melee (also F).
+-- Every weapon is unlocked with cash and upgraded to Lv 20.
+-- Models: Weapon_<Id>_<Body|Trim|Dark|Glow> in ReplicatedStorage > Models.
+-- To add a gun: add it to WeaponOrder and Weapons, then model it in Blender.
 ---------------------------------------------------------------------------
-Config.WeaponOrder = { "Rifle", "Shotgun", "Sniper", "Minigun", "Launcher" }
+Config.WeaponSlots = { "Primary", "Special", "Heavy", "Melee" }
+Config.WeaponSlotKeys = { "1", "2", "3", "4 / F" }
+Config.WeaponOrder = {
+	-- Primary
+	"Ranger", "Thornback", "Vespid", "Halcyon",
+	-- Special
+	"Breaker", "Longwatch", "Sunburst", "RoninEdge",
+	-- Heavy
+	"Gravemaker", "Hailbringer", "Redline", "Executioner",
+	-- Melee
+	"CombatKnife", "PhotonBlade", "PlasmaEdge",
+}
+
+local function rgb(r, g, b)
+	return Color3.fromRGB(r, g, b)
+end
+
+-- Class: what kind of weapon it is. Burst = shots per trigger pull.
+-- Melee weapons lunge forward and hit everything in a short cone.
+-- Colours: Body (main shell), Trim (accent), Dark (grips, barrels), Glow (neon), Tracer.
 Config.Weapons = {
-	Rifle = { Name = "Assault Rifle", Damage = 14, Pellets = 1, Spread = 0.01, FireRate = 0.11, Range = 450, Cash = 0, Color = Color3.fromRGB(45, 48, 52) },
-	Shotgun = { Name = "Shotgun", Damage = 9, Pellets = 7, Spread = 0.06, FireRate = 0.75, Range = 160, Cash = 5000, Color = Color3.fromRGB(110, 70, 40) },
-	Sniper = { Name = "Sniper", Damage = 90, Pellets = 1, Spread = 0, FireRate = 1.3, Range = 1500, Cash = 40000, Color = Color3.fromRGB(40, 60, 40) },
-	Minigun = { Name = "Minigun", Damage = 8, Pellets = 1, Spread = 0.03, FireRate = 0.05, Range = 400, Cash = 150000, Color = Color3.fromRGB(70, 70, 80) },
-	Launcher = { Name = "Rocket Launcher", Damage = 140, Pellets = 1, Spread = 0, FireRate = 2.2, Range = 900, Splash = 25, Cash = 500000, Color = Color3.fromRGB(90, 30, 30) },
+	-- PRIMARY ------------------------------------------------------------
+	Ranger = {
+		Name = "Ranger AR", Slot = "Primary", Class = "Auto Rifle", Desc = "Reliable full-auto rifle.",
+		Damage = 14, Pellets = 1, Spread = 0.012, FireRate = 0.11, Range = 450, Cash = 0,
+		Body = rgb(52, 58, 50), Trim = rgb(30, 32, 34), Dark = rgb(22, 22, 24), Glow = rgb(120, 230, 120), Tracer = rgb(255, 230, 150),
+	},
+	Thornback = {
+		Name = "Thornback", Slot = "Primary", Class = "Hand Cannon", Desc = "Heavy revolver. Huge hits, slow fire.",
+		Damage = 46, Pellets = 1, Spread = 0.004, FireRate = 0.55, Range = 500, Cash = 8000,
+		Body = rgb(38, 38, 40), Trim = rgb(170, 130, 50), Dark = rgb(18, 18, 20), Glow = rgb(110, 255, 70), Tracer = rgb(140, 255, 90),
+	},
+	Vespid = {
+		Name = "Vespid SMG", Slot = "Primary", Class = "SMG", Desc = "Sprays bullets up close.",
+		Damage = 8, Pellets = 1, Spread = 0.03, FireRate = 0.06, Range = 260, Cash = 15000,
+		Body = rgb(230, 130, 30), Trim = rgb(35, 35, 38), Dark = rgb(20, 20, 22), Glow = rgb(255, 200, 80), Tracer = rgb(255, 180, 60),
+	},
+	Halcyon = {
+		Name = "Halcyon Pulse", Slot = "Primary", Class = "Pulse Rifle", Desc = "Fires 3-round bursts.",
+		Damage = 17, Pellets = 1, Burst = 3, Spread = 0.008, FireRate = 0.42, Range = 520, Cash = 30000,
+		Body = rgb(225, 228, 232), Trim = rgb(150, 155, 165), Dark = rgb(40, 42, 48), Glow = rgb(70, 170, 255), Tracer = rgb(120, 200, 255),
+	},
+	-- SPECIAL ------------------------------------------------------------
+	Breaker = {
+		Name = "Breaker", Slot = "Special", Class = "Shotgun", Desc = "Pump shotgun. Shreds up close.",
+		Damage = 11, Pellets = 8, Spread = 0.06, FireRate = 0.8, Range = 160, Cash = 5000,
+		Body = rgb(235, 235, 235), Trim = rgb(200, 40, 45), Dark = rgb(30, 30, 32), Glow = rgb(255, 70, 70), Tracer = rgb(255, 120, 100),
+	},
+	Longwatch = {
+		Name = "Longwatch", Slot = "Special", Class = "Sniper Rifle", Desc = "Long-range sniper. Headshots x2.",
+		Damage = 95, Pellets = 1, Spread = 0, FireRate = 1.3, Range = 1500, Cash = 40000,
+		Body = rgb(80, 84, 88), Trim = rgb(120, 100, 70), Dark = rgb(28, 30, 32), Glow = rgb(255, 80, 60), Tracer = rgb(255, 255, 255),
+	},
+	Sunburst = {
+		Name = "Sunburst", Slot = "Special", Class = "Grenade Launcher", Desc = "Single-shot grenade with splash.",
+		Damage = 70, Pellets = 1, Spread = 0, FireRate = 1.1, Range = 600, Splash = 14, Cash = 90000,
+		Body = rgb(240, 236, 225), Trim = rgb(220, 170, 40), Dark = rgb(45, 42, 38), Glow = rgb(255, 210, 80), Tracer = rgb(255, 200, 60),
+	},
+	RoninEdge = {
+		Name = "Ronin Edge", Slot = "Special", Class = "Sword", Desc = "Fast katana. Lunges into enemies.",
+		Damage = 60, Pellets = 1, Spread = 0, FireRate = 0.45, Range = 14, Melee = true, Lunge = 45, Cash = 120000,
+		Body = rgb(25, 25, 28), Trim = rgb(210, 170, 60), Dark = rgb(120, 20, 25), Glow = rgb(255, 210, 120), Tracer = rgb(255, 220, 150),
+	},
+	-- HEAVY --------------------------------------------------------------
+	Gravemaker = {
+		Name = "Gravemaker", Slot = "Heavy", Class = "Machine Gun", Desc = "Belt-fed. Never stops shooting.",
+		Damage = 12, Pellets = 1, Spread = 0.025, FireRate = 0.07, Range = 500, Cash = 150000,
+		Body = rgb(30, 30, 32), Trim = rgb(215, 170, 50), Dark = rgb(15, 15, 17), Glow = rgb(255, 190, 60), Tracer = rgb(255, 200, 90),
+	},
+	Hailbringer = {
+		Name = "Hailbringer", Slot = "Heavy", Class = "Drum Launcher", Desc = "Rapid grenades from a big drum.",
+		Damage = 55, Pellets = 1, Spread = 0.01, FireRate = 0.5, Range = 650, Splash = 16, Cash = 300000,
+		Body = rgb(205, 208, 212), Trim = rgb(90, 95, 100), Dark = rgb(35, 37, 40), Glow = rgb(150, 230, 255), Tracer = rgb(170, 230, 255),
+	},
+	Redline = {
+		Name = "Redline", Slot = "Heavy", Class = "Rocket Launcher", Desc = "Rockets with a huge blast.",
+		Damage = 160, Pellets = 1, Spread = 0, FireRate = 2.2, Range = 900, Splash = 25, Cash = 500000,
+		Body = rgb(175, 180, 185), Trim = rgb(240, 110, 30), Dark = rgb(40, 40, 44), Glow = rgb(255, 120, 40), Tracer = rgb(255, 120, 40),
+	},
+	Executioner = {
+		Name = "Executioner", Slot = "Heavy", Class = "Greatsword", Desc = "Giant energy blade. Massive lunge.",
+		Damage = 150, Pellets = 1, Spread = 0, FireRate = 0.9, Range = 18, Melee = true, Lunge = 60, Cash = 750000,
+		Body = rgb(20, 18, 22), Trim = rgb(90, 20, 25), Dark = rgb(10, 10, 12), Glow = rgb(255, 40, 40), Tracer = rgb(255, 60, 60),
+	},
+	-- MELEE --------------------------------------------------------------
+	CombatKnife = {
+		Name = "Combat Knife", Slot = "Melee", Class = "Knife", Desc = "Quick stab.",
+		Damage = 40, Pellets = 1, Spread = 0, FireRate = 0.5, Range = 10, Melee = true, Lunge = 30, Cash = 0,
+		Body = rgb(150, 155, 160), Trim = rgb(60, 62, 66), Dark = rgb(25, 25, 27), Glow = rgb(200, 200, 200), Tracer = rgb(230, 230, 230),
+	},
+	PhotonBlade = {
+		Name = "Photon Blade", Slot = "Melee", Class = "Beam Saber", Desc = "Humming beam of light. Cuts anything.",
+		Damage = 85, Pellets = 1, Spread = 0, FireRate = 0.4, Range = 14, Melee = true, Lunge = 45, Cash = 250000,
+		Body = rgb(185, 190, 198), Trim = rgb(40, 42, 46), Dark = rgb(25, 25, 28), Glow = rgb(60, 220, 255), Tracer = rgb(120, 235, 255),
+	},
+	PlasmaEdge = {
+		Name = "Plasma Edge", Slot = "Melee", Class = "Energy Sword", Desc = "Twin plasma prongs. Huge lunge.",
+		Damage = 120, Pellets = 1, Spread = 0, FireRate = 0.6, Range = 16, Melee = true, Lunge = 70, Cash = 600000,
+		Body = rgb(70, 60, 110), Trim = rgb(150, 140, 190), Dark = rgb(30, 26, 45), Glow = rgb(90, 140, 255), Tracer = rgb(140, 170, 255),
+	},
 }
 Config.WeaponMaxLevel = 20
+
+-- Old weapon names from earlier saves
+Config.WeaponRenames = { Rifle = "Ranger", Shotgun = "Breaker", Sniper = "Longwatch", Minigun = "Gravemaker", Launcher = "Redline" }
+
+function Config.WeaponSlotIndex(id)
+	local weapon = Config.Weapons[id]
+	return weapon and table.find(Config.WeaponSlots, weapon.Slot)
+end
 
 function Config.WeaponUpgradeCost(id, level)
 	local base = math.max(Config.Weapons[id].Cash or 0, 2000)
@@ -357,8 +461,8 @@ function Config.DefaultData()
 		Clan = "",
 		Spins = 0,
 		LastFreeSpin = 0,
-		Weapons = { Rifle = 0 }, -- owned weapons and their upgrade level
-		Loadout = { "Rifle", "" },
+		Weapons = { Ranger = 0, CombatKnife = 0 }, -- owned weapons and their upgrade level
+		Loadout = { "Ranger", "", "", "CombatKnife" }, -- Primary, Special, Heavy, Melee
 		RocketSkins = { Classic = true },
 		CountrySkins = { Grassland = true },
 		EquippedRocket = "Classic",

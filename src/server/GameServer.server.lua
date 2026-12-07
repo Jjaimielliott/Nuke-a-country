@@ -2724,19 +2724,86 @@ task.spawn(function()
 	end
 end)
 
+do -- personal weapons (kept in a block to stay under Luau's 200-local limit)
+local heldWeapon = {} -- [player] = { Id, Model } the gun others see in your hand
+
 local function equippedWeapon(player)
 	local data = playerData[player]
 	if not data then
-		return "Rifle", 0
+		return "Ranger", 0
 	end
 	local id = data.Loadout[activeSlot[player] or 1]
 	if not id or id == "" or not data.Weapons[id] then
-		id = "Rifle"
+		id = data.Weapons[data.Loadout[1]] and data.Loadout[1] or "Ranger"
 	end
 	return id, data.Weapons[id] or 0
 end
 
--- A gun shot. Hits airships any time; in a raid it also hits defenders.
+-- Shows the equipped weapon in the character's right hand (or removes it)
+local function showHeldWeapon(player, id)
+	local held = heldWeapon[player]
+	if held and held.Id == id and held.Model.Parent then
+		return
+	end
+	if held then
+		held.Model:Destroy()
+		heldWeapon[player] = nil
+	end
+	local character = player.Character
+	local hand = character and (character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm"))
+	local weapon = id and Config.Weapons[id]
+	if not hand or not weapon then
+		return
+	end
+	local prefix = "Weapon_" .. id .. "_"
+	local model = assembleModel({ prefix .. "Body", prefix .. "Trim", prefix .. "Dark", prefix .. "Glow" }, hand.CFrame, nil, "center")
+	if not model then
+		return
+	end
+	model.Name = "HeldWeapon"
+	model:ScaleTo(model:GetScale() * 0.7)
+	paintBySuffix(model, {
+		Body = { weapon.Body, Enum.Material.Metal },
+		Trim = { weapon.Trim, Enum.Material.Metal },
+		Dark = { weapon.Dark, Enum.Material.Metal },
+		Glow = { weapon.Glow, Enum.Material.Neon },
+	})
+	-- grip sits in the hand, barrel / blade points forward
+	local _, size = model:GetBoundingBox()
+	model:PivotTo(hand.CFrame * CFrame.new(0, -hand.Size.Y / 2 - 0.2, -size.Z * 0.3))
+	for _, part in ipairs(model:GetDescendants()) do
+		if part:IsA("BasePart") then
+			part.Anchored = false
+			part.Massless = true
+			part.CanCollide = false
+			part.CanQuery = false
+			part.CanTouch = false
+			make("WeldConstraint", { Part0 = hand, Part1 = part }, part)
+		end
+	end
+	model.Parent = character
+	heldWeapon[player] = { Id = id, Model = model }
+end
+
+-- A sword swing: a quick glowing arc in front of the player
+local function slashEffect(origin, direction, range, color)
+	local arc = make("Part", {
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		CastShadow = false,
+		Size = Vector3.new(range * 1.3, 0.15, 1.2),
+		CFrame = CFrame.lookAt(origin, origin + direction) * CFrame.new(0, -0.5, -range * 0.55) * CFrame.Angles(0, 0, math.rad(math.random(-35, 35))),
+		Color = color,
+		Material = Enum.Material.Neon,
+		Transparency = 0.15,
+	}, worldFolder)
+	TweenService:Create(arc, TweenInfo.new(0.18), { Transparency = 1, Size = arc.Size * Vector3.new(1.2, 1, 2) }):Play()
+	Debris:AddItem(arc, 0.2)
+end
+
+-- A gun shot or sword swing. Hits airships any time; in a raid it also hits defenders.
 R.FireRemote.OnServerEvent:Connect(function(player, origin, direction)
 	local plot = combatPlot[player]
 	local mode = player:GetAttribute("Combat")
@@ -2766,14 +2833,11 @@ R.FireRemote.OnServerEvent:Connect(function(player, origin, direction)
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { character, worldFolder }
 	local anyHit, anyKill = false, false
+	local struck = {} -- one hit per target per swing / pellet volley
 
-	for _ = 1, weapon.Pellets do
-		local unit = (direction.Unit + Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * weapon.Spread * 2).Unit
-		local result = workspace:Raycast(origin, unit * weapon.Range, params)
-		local hitPosition = result and result.Position or (origin + unit * weapon.Range)
-		tracer(origin + unit * 2 - Vector3.new(0, 0.4, 0), hitPosition, weaponId == "Launcher" and Color3.fromRGB(255, 120, 40) or nil)
+	local function hitResult(result, hitPosition)
 		if weapon.Splash and result then
-			smallBlast(hitPosition, weapon.Splash, Color3.fromRGB(255, 140, 50))
+			smallBlast(hitPosition, weapon.Splash, weapon.Tracer)
 			for _, ship in ipairs(airships) do
 				if not ship.Gone and (ship.Hull.Position - hitPosition).Magnitude <= weapon.Splash + 25 then
 					damageShip(ship, player, damage)
@@ -2781,33 +2845,78 @@ R.FireRemote.OnServerEvent:Connect(function(player, origin, direction)
 				end
 			end
 		end
-		if result then
-			local part = result.Instance
-			local ship = shipByPart[part]
-			if ship and not weapon.Splash then
-				damageShip(ship, player, damage)
-				anyHit = true
-				anyKill = anyKill or ship.Gone
-			elseif plot and mode then
-				local record = defenseByPart[part]
-				if record then
-					if mode == "Raid" and record.Plot == plot then
-						anyKill = damageDefense(record, damage * 1.25) or anyKill
+		if not result then
+			return
+		end
+		local part = result.Instance
+		local ship = shipByPart[part]
+		if ship and not weapon.Splash then
+			if weapon.Melee and struck[ship] then
+				return
+			end
+			struck[ship] = true
+			damageShip(ship, player, damage)
+			anyHit = true
+			anyKill = anyKill or ship.Gone
+		elseif plot and mode then
+			local record = defenseByPart[part]
+			if record then
+				if mode == "Raid" and record.Plot == plot and not (weapon.Melee and struck[record]) then
+					struck[record] = true
+					anyKill = damageDefense(record, damage * 1.25) or anyKill
+					anyHit = true
+				end
+			else
+				local model = part:FindFirstAncestorOfClass("Model")
+				local target = model and Players:GetPlayerFromCharacter(model)
+				if target and target ~= player and combatPlot[target] == plot and target:GetAttribute("Combat") ~= mode then
+					local targetHumanoid = model:FindFirstChildOfClass("Humanoid")
+					if targetHumanoid and targetHumanoid.Health > 0 and not (weapon.Melee and struck[targetHumanoid]) then
+						struck[targetHumanoid] = true
+						targetHumanoid:TakeDamage((part.Name == "Head" and not weapon.Melee) and damage * 2 or damage)
 						anyHit = true
-					end
-				else
-					local model = part:FindFirstAncestorOfClass("Model")
-					local target = model and Players:GetPlayerFromCharacter(model)
-					if target and target ~= player and combatPlot[target] == plot and target:GetAttribute("Combat") ~= mode then
-						local targetHumanoid = model:FindFirstChildOfClass("Humanoid")
-						if targetHumanoid and targetHumanoid.Health > 0 then
-							targetHumanoid:TakeDamage(part.Name == "Head" and damage * 2 or damage)
-							anyHit = true
-							anyKill = anyKill or targetHumanoid.Health <= 0
-						end
+						anyKill = anyKill or targetHumanoid.Health <= 0
 					end
 				end
 			end
+		end
+	end
+
+	if weapon.Melee then
+		-- a fan of short rays covers the blade's sweep
+		local forward = direction.Unit
+		local flat = CFrame.lookAt(Vector3.zero, forward)
+		for i = -3, 3 do
+			local unit = (flat * CFrame.Angles(0, math.rad(i * 12), 0)).LookVector
+			local result = workspace:Raycast(origin, unit * weapon.Range, params)
+			hitResult(result, result and result.Position)
+		end
+		slashEffect(origin, forward, weapon.Range, weapon.Glow)
+	else
+		local function volley()
+			for _ = 1, weapon.Pellets do
+				local unit = (direction.Unit + Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * weapon.Spread * 2).Unit
+				local result = workspace:Raycast(origin, unit * weapon.Range, params)
+				local hitPosition = result and result.Position or (origin + unit * weapon.Range)
+				tracer(origin + unit * 2 - Vector3.new(0, 0.4, 0), hitPosition, weapon.Tracer)
+				hitResult(result, hitPosition)
+			end
+		end
+		volley()
+		if weapon.Burst and weapon.Burst > 1 then
+			task.spawn(function()
+				for _ = 2, weapon.Burst do
+					task.wait(0.07)
+					if not aliveRoot(player) then
+						break
+					end
+					anyHit, anyKill = false, false
+					volley()
+					if anyHit then
+						fire(R.HitMarker, player, anyKill)
+					end
+				end
+			end)
 		end
 	end
 	if anyHit then
@@ -2815,19 +2924,27 @@ R.FireRemote.OnServerEvent:Connect(function(player, origin, direction)
 	end
 end)
 
-R.SlotRemote.OnServerEvent:Connect(function(player, slot)
-	if slot == 1 or slot == 2 then
+-- Which slot you're holding (1-4) and whether your weapon is out
+R.SlotRemote.OnServerEvent:Connect(function(player, slot, armed)
+	if type(slot) == "number" and slot >= 1 and slot <= #Config.WeaponSlots and slot % 1 == 0 then
 		activeSlot[player] = slot
 	end
+	local out = armed == true or player:GetAttribute("Combat") ~= nil
+	showHeldWeapon(player, out and (equippedWeapon(player)) or nil)
 end)
 
--- Buy / upgrade / equip personal weapons
-R.WeaponRemote.OnServerInvoke = function(player, action, id, slot)
+Players.PlayerRemoving:Connect(function(player)
+	heldWeapon[player] = nil
+end)
+
+-- Buy / upgrade / equip personal weapons. Each weapon goes in its own slot.
+R.WeaponRemote.OnServerInvoke = function(player, action, id)
 	local data = playerData[player]
 	local weapon = type(id) == "string" and Config.Weapons[id]
 	if not data or not weapon then
 		return false, "Unknown weapon."
 	end
+	local slot = Config.WeaponSlotIndex(id)
 	if action == "Buy" then
 		if data.Weapons[id] then
 			return false, "You already own it."
@@ -2837,9 +2954,7 @@ R.WeaponRemote.OnServerInvoke = function(player, action, id, slot)
 		end
 		data.Cash -= weapon.Cash
 		data.Weapons[id] = 0
-		if data.Loadout[2] == "" then
-			data.Loadout[2] = id
-		end
+		data.Loadout[slot] = id -- new toys go straight into your hands
 	elseif action == "Upgrade" then
 		local level = data.Weapons[id]
 		if not level then
@@ -2858,20 +2973,17 @@ R.WeaponRemote.OnServerInvoke = function(player, action, id, slot)
 		if not data.Weapons[id] then
 			return false, "Buy it first."
 		end
-		if slot ~= 1 and slot ~= 2 then
-			return false, "Pick slot 1 or 2."
-		end
-		local other = slot == 1 and 2 or 1
-		if data.Loadout[other] == id then
-			data.Loadout[other] = data.Loadout[slot]
-		end
 		data.Loadout[slot] = id
 	else
 		return false, "Unknown action."
 	end
+	if heldWeapon[player] then
+		showHeldWeapon(player, (equippedWeapon(player)))
+	end
 	refresh(player)
 	return true
 end
+end -- personal weapons
 
 -- Ride a nuke to your target's island and land straight into a raid.
 local function rideNuke(player)
@@ -3373,15 +3485,18 @@ local function loadData(player)
 		mergeFlags(data.RocketSkins, saved.RocketSkins, Config.RocketSkins)
 		if type(saved.Weapons) == "table" then
 			for id, level in pairs(saved.Weapons) do
+				id = Config.WeaponRenames[id] or id -- old guns carry over to their new versions
 				if Config.Weapons[id] and type(level) == "number" then
-					data.Weapons[id] = math.clamp(math.floor(level), 0, Config.WeaponMaxLevel)
+					data.Weapons[id] = math.max(data.Weapons[id] or 0, math.clamp(math.floor(level), 0, Config.WeaponMaxLevel))
 				end
 			end
 		end
 		if type(saved.Loadout) == "table" then
-			for slot = 1, 2 do
-				local id = saved.Loadout[slot]
-				if type(id) == "string" and (id == "" or data.Weapons[id]) then
+			-- each owned gun from the old 2-slot loadout goes into its new slot
+			for _, id in ipairs(saved.Loadout) do
+				id = type(id) == "string" and (Config.WeaponRenames[id] or id)
+				local slot = id and Config.WeaponSlotIndex(id)
+				if slot and data.Weapons[id] then
 					data.Loadout[slot] = id
 				end
 			end

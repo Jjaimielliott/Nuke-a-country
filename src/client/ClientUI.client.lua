@@ -446,11 +446,12 @@ for order, id in ipairs(Config.WeaponOrder) do
 			toast(message)
 		end
 	end)
+	title.TextColor3 = weapon.Glow
 	slotButton.Activated:Connect(function()
-		local slot = (state.Loadout[1] == id) and 2 or 1
-		local ok, message = R.WeaponRemote:InvokeServer("Equip", id, slot)
+		local slot = Config.WeaponSlotIndex(id)
+		local ok, message = R.WeaponRemote:InvokeServer("Equip", id)
 		if ok then
-			toast(weapon.Name .. " in slot " .. slot .. " (press " .. slot .. ")", 2)
+			toast(string.format("%s equipped as your %s (press %s)", weapon.Name, weapon.Slot, Config.WeaponSlotKeys[slot]), 2)
 		elseif message then
 			toast(message)
 		end
@@ -1316,7 +1317,15 @@ local function refresh()
 		local weapon = Config.Weapons[id]
 		local level = state.Weapons and state.Weapons[id]
 		local dmg = math.floor(Config.WeaponDamage(id, level or 0))
-		row.Desc.Text = string.format("%d dmg%s  •  %.2fs  •  range %d", dmg, weapon.Pellets > 1 and (" x" .. weapon.Pellets) or "", weapon.FireRate, weapon.Range)
+		row.Desc.Text = string.format(
+			"%s %s  •  %d dmg%s  •  %.2fs  •  range %d",
+			string.upper(weapon.Slot),
+			weapon.Class,
+			dmg,
+			weapon.Pellets > 1 and (" x" .. weapon.Pellets) or (weapon.Burst and (" x" .. weapon.Burst) or ""),
+			weapon.FireRate,
+			weapon.Range
+		)
 		if level then
 			row.Title.Text = string.format("%s  (Lv %d/%d)", weapon.Name, level, Config.WeaponMaxLevel)
 			if level >= Config.WeaponMaxLevel then
@@ -1327,8 +1336,8 @@ local function refresh()
 				row.Action.Text = "UP $" .. Config.Format(cost)
 				row.Action.BackgroundColor3 = state.Cash >= cost and GREEN or GREY
 			end
-			local inSlot = state.Loadout[1] == id and 1 or (state.Loadout[2] == id and 2 or nil)
-			row.Slot.Text = inSlot and ("SLOT " .. inSlot) or "EQUIP"
+			local inSlot = state.Loadout[Config.WeaponSlotIndex(id)] == id
+			row.Slot.Text = inSlot and "EQUIPPED" or "EQUIP"
 			row.Slot.BackgroundColor3 = inSlot and GOLD or BLUE
 			row.Slot.Visible = true
 		else

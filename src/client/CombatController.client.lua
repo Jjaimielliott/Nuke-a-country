@@ -16,22 +16,27 @@ local ReturnHomeRemote = Remotes:WaitForChild("ReturnHome")
 local StateUpdate = Remotes:WaitForChild("StateUpdate")
 local SlotRemote = Remotes:WaitForChild("Slot")
 
-local loadout = { "Rifle", "" }
-local weaponLevels = { Rifle = 0 }
+local loadout = { "Ranger", "", "", "CombatKnife" } -- Primary, Special, Heavy, Melee
+local weaponLevels = { Ranger = 0, CombatKnife = 0 }
 local slot = 1
 local function currentWeapon()
 	local id = loadout[slot]
-	if not id or id == "" or not weaponLevels[id] then
-		id = "Rifle"
+	if not id or id == "" or not weaponLevels[id] or not Config.Weapons[id] then
+		id = (loadout[1] ~= "" and weaponLevels[loadout[1]] and Config.Weapons[loadout[1]]) and loadout[1] or "Ranger"
 	end
 	return id, Config.Weapons[id]
 end
+local onWeaponChanged -- defined below: rebuilds the gun in your hands
 StateUpdate.OnClientEvent:Connect(function(state)
+	local before = currentWeapon()
 	if state.Loadout then
 		loadout = state.Loadout
 	end
 	if state.Weapons then
 		weaponLevels = state.Weapons
+	end
+	if onWeaponChanged and currentWeapon() ~= before then
+		onWeaponChanged()
 	end
 end)
 
@@ -49,6 +54,7 @@ local slideReadyAt = 0
 local momentum = nil -- horizontal velocity kept after a slide-jump
 local momentumStart = 0
 local recoil = 0
+local swing = 0 -- melee swing animation, 1 = mid-swing
 local viewmodel = nil
 local muzzleFlash = nil
 local refreshArmed -- defined below
@@ -133,7 +139,7 @@ local hint = make("TextLabel", {
 	TextScaled = true,
 	TextColor3 = Color3.fromRGB(230, 230, 230),
 	TextStrokeTransparency = 0.4,
-	Text = "Click: shoot  •  Shift: sprint  •  C / Ctrl: slide  •  Jump while sliding to keep speed  •  H: return home",
+	Text = "Click: shoot  •  1-4: weapons (F melee)  •  Shift: sprint  •  C / Ctrl: slide  •  H: return home",
 }, gui)
 
 local weaponLabel = make("TextLabel", {
@@ -181,40 +187,107 @@ if UserInputService.TouchEnabled then
 	touchButtons.Slide = touchButton("SLIDE", UDim2.new(1, -270, 1, -150), Color3.fromRGB(60, 120, 200))
 	touchButtons.Sprint = touchButton("RUN", UDim2.new(1, -270, 1, -250), Color3.fromRGB(60, 160, 90))
 	touchButtons.Home = touchButton("HOME", UDim2.new(1, -170, 1, -330), Color3.fromRGB(200, 160, 40))
+	touchButtons.Swap = touchButton("SWAP", UDim2.new(1, -70, 1, -330), Color3.fromRGB(120, 80, 200))
 end
 
 ---------------------------------------------------------------------------
 -- Gun viewmodel (only you see it)
 ---------------------------------------------------------------------------
+local VIEWMODEL_SCALE = 0.55
 local function buildViewmodel()
+	local id, weapon = currentWeapon()
 	local model = make("Model", { Name = "Viewmodel" }, workspace.CurrentCamera)
-	local function piece(size, offset, color, material)
-		return make("Part", {
+	local parts = {}
+	local folder = ReplicatedStorage:FindFirstChild("Models")
+	local prefix = "Weapon_" .. id .. "_"
+	local looks = {
+		Body = { weapon.Body, Enum.Material.Metal },
+		Trim = { weapon.Trim, Enum.Material.Metal },
+		Dark = { weapon.Dark, Enum.Material.Metal },
+		Glow = { weapon.Glow, Enum.Material.Neon },
+	}
+	local meshes = {}
+	for _, suffix in ipairs({ "Body", "Trim", "Dark", "Glow" }) do
+		local template = folder and folder:FindFirstChild(prefix .. suffix, true)
+		if template and template:IsA("BasePart") then
+			local part = template:Clone()
+			for _, child in ipairs(part:GetChildren()) do
+				if child:IsA("SurfaceAppearance") then
+					child:Destroy()
+				end
+			end
+			part.Anchored = true
+			part.CanCollide = false
+			part.CanQuery = false
+			part.CanTouch = false
+			part.CastShadow = false
+			part.Color = looks[suffix][1]
+			part.Material = looks[suffix][2]
+			part.Size *= VIEWMODEL_SCALE
+			part.Parent = model
+			table.insert(meshes, { part, template.Position })
+		end
+	end
+	local front = -0.9
+	if #meshes > 0 then
+		-- keep the Blender layout: offsets from the meshes' shared centre, scaled down
+		local centre = Vector3.zero
+		local minZ = math.huge
+		for _, entry in ipairs(meshes) do
+			centre += entry[2]
+		end
+		centre /= #meshes
+		for _, entry in ipairs(meshes) do
+			local offset = (entry[2] - centre) * VIEWMODEL_SCALE
+			table.insert(parts, { entry[1], CFrame.new(offset) })
+			minZ = math.min(minZ, offset.Z - entry[1].Size.Z / 2)
+		end
+		front = minZ
+	else
+		-- block gun until the Blender models are imported
+		local function piece(size, offset, color, material)
+			local part = make("Part", {
+				Anchored = true,
+				CanCollide = false,
+				CanQuery = false,
+				CanTouch = false,
+				CastShadow = false,
+				Size = size,
+				Color = color,
+				Material = material or Enum.Material.Metal,
+			}, model)
+			table.insert(parts, { part, offset })
+		end
+		if weapon.Melee then
+			piece(Vector3.new(0.2, 0.2, 0.7), CFrame.new(0, 0, 0.3), weapon.Dark)
+			piece(Vector3.new(0.12, 0.25, weapon.Range * 0.15), CFrame.new(0, 0, -weapon.Range * 0.075), weapon.Glow, Enum.Material.Neon)
+		else
+			piece(Vector3.new(0.35, 0.45, 1.6), CFrame.new(), weapon.Body)
+			piece(Vector3.new(0.15, 0.15, 1.1), CFrame.new(0, 0.08, -1.3), weapon.Dark)
+			piece(Vector3.new(0.25, 0.6, 0.3), CFrame.new(0, -0.45, 0.35), weapon.Trim)
+			piece(Vector3.new(0.12, 0.12, 0.4), CFrame.new(0, 0.3, -0.2), weapon.Glow, Enum.Material.Neon)
+			front = -1.85
+		end
+	end
+	if not weapon.Melee then
+		local flash = make("Part", {
 			Anchored = true,
 			CanCollide = false,
 			CanQuery = false,
 			CanTouch = false,
 			CastShadow = false,
-			Size = size,
-			Color = color,
-			Material = material or Enum.Material.Metal,
-			CFrame = CFrame.new(offset),
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.new(0.4, 0.4, 0.4),
+			Color = weapon.Glow,
+			Material = Enum.Material.Neon,
+			Transparency = 1,
 		}, model)
+		table.insert(parts, { flash, CFrame.new(0, 0.05, front - 0.1) })
+		muzzleFlash = flash
+	else
+		muzzleFlash = nil
 	end
-	local body = piece(Vector3.new(0.35, 0.45, 1.6), Vector3.zero, Color3.fromRGB(45, 48, 52))
-	local parts = {
-		{ body, CFrame.new() },
-		{ piece(Vector3.new(0.15, 0.15, 1.1), Vector3.zero, Color3.fromRGB(25, 25, 25)), CFrame.new(0, 0.08, -1.3) },
-		{ piece(Vector3.new(0.25, 0.6, 0.3), Vector3.zero, Color3.fromRGB(60, 50, 40), Enum.Material.Wood), CFrame.new(0, -0.45, 0.35) },
-		{ piece(Vector3.new(0.3, 0.35, 0.7), Vector3.zero, Color3.fromRGB(60, 50, 40), Enum.Material.Wood), CFrame.new(0, -0.05, 1.05) },
-		{ piece(Vector3.new(0.12, 0.12, 0.4), Vector3.zero, Color3.fromRGB(80, 200, 120), Enum.Material.Neon), CFrame.new(0, 0.3, -0.2) },
-	}
-	local flash = piece(Vector3.new(0.4, 0.4, 0.4), Vector3.zero, Color3.fromRGB(255, 200, 90), Enum.Material.Neon)
-	flash.Shape = Enum.PartType.Ball
-	flash.Transparency = 1
-	table.insert(parts, { flash, CFrame.new(0, 0.08, -1.95) })
-	muzzleFlash = flash
-	return { Model = model, Parts = parts }
+	return { Model = model, Parts = parts, Melee = weapon.Melee }
 end
 
 ---------------------------------------------------------------------------
@@ -243,6 +316,7 @@ local function enterCombat(mode)
 		viewmodel.Model:Destroy()
 	end
 	viewmodel = buildViewmodel()
+	SlotRemote:FireServer(slot, true)
 	-- face the way the server pointed us (towards the vault)
 	task.delay(0.3, function()
 		local _, _, root = getCharacter()
@@ -294,6 +368,21 @@ onCombatChanged()
 ---------------------------------------------------------------------------
 local function shoot()
 	local camera = workspace.CurrentCamera
+	local _, weapon = currentWeapon()
+	if weapon.Melee then
+		-- lunge where you're looking, then swing
+		local _, humanoid, root = getCharacter()
+		if root and humanoid and humanoid.Health > 0 then
+			local look = camera.CFrame.LookVector
+			local flat = Vector3.new(look.X, 0, look.Z)
+			if flat.Magnitude > 0.05 then
+				local v = root.AssemblyLinearVelocity
+				local push = flat.Unit * (weapon.Lunge or 30)
+				root.AssemblyLinearVelocity = Vector3.new(push.X, math.max(v.Y, 0), push.Z)
+			end
+		end
+		swing = 1
+	end
 	if combat then
 		local ray = camera:ViewportPointToRay(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2)
 		FireRemote:FireServer(ray.Origin, ray.Direction)
@@ -313,7 +402,9 @@ local function shoot()
 		local point = result and result.Position or (ray.Origin + ray.Direction * 2000)
 		FireRemote:FireServer(head.Position, point - head.Position)
 	end
-	recoil = math.min(recoil + 0.35, 1)
+	if not weapon.Melee then
+		recoil = math.min(recoil + (weapon.Splash and 0.9 or 0.35), 1)
+	end
 	if muzzleFlash then
 		muzzleFlash.Transparency = 0
 		task.delay(0.04, function()
@@ -365,6 +456,12 @@ local function hookHumanoid(character)
 			endSlide()
 		end
 	end)
+	-- put your weapon back in your hand after respawning
+	task.delay(1, function()
+		if onWeaponChanged then
+			onWeaponChanged()
+		end
+	end)
 	local lastHealth = humanoid.Health
 	humanoid.HealthChanged:Connect(function(health)
 		if combat and health < lastHealth then
@@ -387,7 +484,19 @@ end
 
 local function setSlot(newSlot)
 	slot = newSlot
-	SlotRemote:FireServer(slot)
+	SlotRemote:FireServer(slot, armed())
+	if onWeaponChanged then
+		onWeaponChanged()
+	end
+end
+
+-- swap the gun in first person when the slot or loadout changes
+onWeaponChanged = function()
+	if combat and viewmodel then
+		viewmodel.Model:Destroy()
+		viewmodel = buildViewmodel()
+	end
+	SlotRemote:FireServer(slot, armed())
 end
 
 refreshArmed = function()
@@ -404,10 +513,12 @@ player:GetAttributeChangedSignal("Armed"):Connect(refreshArmed)
 UserInputService.InputBegan:Connect(function(input, processed)
 	if not processed and input.KeyCode == Enum.KeyCode.Q then
 		player:SetAttribute("Armed", not player:GetAttribute("Armed"))
+		SlotRemote:FireServer(slot, armed())
 		return
 	end
-	if not processed and (input.KeyCode == Enum.KeyCode.One or input.KeyCode == Enum.KeyCode.Two) and armed() then
-		setSlot(input.KeyCode == Enum.KeyCode.One and 1 or 2)
+	local slotKeys = { [Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3, [Enum.KeyCode.Four] = 4, [Enum.KeyCode.F] = 4 }
+	if not processed and slotKeys[input.KeyCode] and armed() then
+		setSlot(slotKeys[input.KeyCode])
 		return
 	end
 	if not combat then
@@ -446,6 +557,17 @@ if touchButtons.Fire then
 		firing = false
 	end)
 	touchButtons.Slide.Activated:Connect(trySlide)
+	touchButtons.Swap.Activated:Connect(function()
+		-- next slot that has a weapon in it
+		for step = 1, 4 do
+			local nextSlot = (slot + step - 1) % 4 + 1
+			local id = loadout[nextSlot]
+			if id and id ~= "" and weaponLevels[id] then
+				setSlot(nextSlot)
+				break
+			end
+		end
+	end)
 	touchButtons.Home.Activated:Connect(function()
 		if combat == "Raid" then
 			ReturnHomeRemote:InvokeServer()
@@ -462,7 +584,9 @@ end
 ---------------------------------------------------------------------------
 RunService.RenderStepped:Connect(function(dt)
 	local weaponId, weapon = currentWeapon()
-	weaponLabel.Text = string.format("%s Lv %d  [%d]", weapon.Name, weaponLevels[weaponId] or 0, slot)
+	weaponLabel.Text = string.format("%s Lv %d  [%d %s]", weapon.Name, weaponLevels[weaponId] or 0, slot, Config.WeaponSlots[slot] or "")
+	weaponLabel.TextColor3 = weapon.Glow
+	swing = math.max(swing - dt * 5, 0)
 	if not combat then
 		if armed() then
 			local mouse = UserInputService:GetMouseLocation()
@@ -554,6 +678,13 @@ RunService.RenderStepped:Connect(function(dt)
 		local anchor = camera.CFrame
 			* CFrame.new(1.15, -1.1 + bob, -2.6 + recoil * 0.25)
 			* CFrame.Angles(math.rad(recoil * 6), 0, 0)
+		if viewmodel.Melee then
+			-- blade held up and to the right, sweeps across on a swing
+			local s = math.sin(swing * math.pi)
+			anchor = camera.CFrame
+				* CFrame.new(1.2 - s * 1.6, -1.0 + bob, -2.4 - s * 0.6)
+				* CFrame.Angles(math.rad(25 - s * 50), math.rad(10 + s * 40), math.rad(-20 + s * 60))
+		end
 		for _, entry in ipairs(viewmodel.Parts) do
 			entry[1].CFrame = anchor * entry[2]
 		end

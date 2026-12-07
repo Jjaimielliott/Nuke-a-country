@@ -11,7 +11,7 @@ a uranium skill tree, airship events, raids, clans, daily quests, leaderboards a
 | `src/server/GameServer.server.lua` | ServerScriptService › GameServer | All the game logic, saving, islands, nukes, raids, war |
 | `src/client/ClientUI.client.lua` | StarterPlayerScripts › ClientUI | HUD, shop, menus, daily/top/war windows, tutorial |
 | `src/client/CombatController.client.lua` | StarterPlayerScripts › CombatController | First-person raids, guns, sprint/slide |
-| `Models.rbxm` | ReplicatedStorage › Models | Imported Blender meshes: rocket, 7 turret types × 5 tiers, 10 reactor tiers, 5 boat tiers |
+| `Models.rbxm` | ReplicatedStorage › Models | Imported Blender meshes: rocket, 7 turret types × 10 tiers, 10 reactor tiers, 10 boat tiers, rocket skins, alien ships, jet skins, 15 weapons |
 | `blender/` | (not synced) | `NukeModels.blend` source file and the FBX exports |
 
 ## Working with Rojo (live sync into Studio)
@@ -48,6 +48,19 @@ restored files into Studio automatically.
 3. Right-click Models › Save / Export › Save to File… over `Models.rbxm`, then commit.
 
 Tiered meshes are named `<Thing>_T<tier>_<Part>` (e.g. `Warden_T3_Head`, `Reactor_T7_Core`, `Boat_T5_Hull`).
+Turret parts: `Base`, `BaseTrim`, `BaseGlow`, `Head`, `HeadTrim`, `Gun`, `Glow`, `Coil1-3`.
+
+Other models are named `<Kind>_<Design>_<Part>`:
+
+| Kind | Designs | Parts |
+| --- | --- | --- |
+| `RocketSkin` | Heatvent, Sawtooth, Voidspine, Clockwork, Swarm, Wyrm | Body, Accent, Dark, Glow |
+| `Alien` | Cruiser, Blade, Twinprong, Pyramid, Reaver, Bloom | Hull, Trim, Dark, Glow |
+| `Jet` | Striker, Dropship, Specter, Crystal, Modular, Aurum | Body, Trim, Dark, Glow |
+| `Weapon` | every id in `Config.WeaponOrder` | Body, Trim, Dark, Glow |
+
+Colours come from Config (e.g. `Config.Weapons.Thornback.Glow`), so a mesh can be repainted without re-exporting.
+Weapons point along Blender +Y (Roblox forward) with the grip near the origin; 1 Blender unit = 1 stud.
 The game colours each part by its suffix: Base/Head (armour), BaseTrim/HeadTrim (tier colour), Gun, Glow (neon),
 Shell/Trim/Core/Base (reactor), Hull/Deck/Super/Gun/Glow (boat).
 
