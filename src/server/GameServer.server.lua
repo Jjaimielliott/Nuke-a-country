@@ -3138,60 +3138,63 @@ end
 
 -- Shows the equipped weapon in the character's right hand (or removes it)
 -- Arm poses while holding a weapon (R15): both arms raised to hold it forward.
--- C0 changes replicate, so everyone sees the pose on top of the walk animation.
-local baseC0 = setmetatable({}, { __mode = "k" })
-function L.holdPose(character, mode)
-	local function motor(partName, motorName)
-		local part = character and character:FindFirstChild(partName)
-		local m = part and part:FindFirstChild(motorName)
-		if m and m:IsA("Motor6D") then
-			baseC0[m] = baseC0[m] or m.C0
-			return m
-		end
+-- Works with classic Motor6D joints (C0) and the newer AnimationConstraint joints
+-- (the torso-side attachment). These changes replicate, so everyone sees the pose.
+local basePose = setmetatable({}, { __mode = "k" })
+local function joint(character, partName, jointName)
+	local part = character and character:FindFirstChild(partName)
+	local j = part and part:FindFirstChild(jointName)
+	local target, prop
+	if j and j:IsA("Motor6D") then
+		target, prop = j, "C0"
+	elseif j and j:IsA("AnimationConstraint") and j.Attachment0 then
+		target, prop = j.Attachment0, "CFrame"
+	else
 		return nil
 	end
-	local right = motor("RightUpperArm", "RightShoulder")
-	local left = motor("LeftUpperArm", "LeftShoulder")
-	local elbow = motor("LeftLowerArm", "LeftElbow")
+	basePose[target] = basePose[target] or target[prop]
+	return { Target = target, Prop = prop, Base = basePose[target] }
+end
+local function setJoint(info, offset)
+	if info then
+		info.Target[info.Prop] = info.Base * offset
+	end
+end
+
+function L.holdPose(character, mode)
+	local right = joint(character, "RightUpperArm", "RightShoulder")
+	local left = joint(character, "LeftUpperArm", "LeftShoulder")
+	local elbow = joint(character, "LeftLowerArm", "LeftElbow")
 	if not right then
 		return
 	end
 	if mode == "Gun" then
-		right.C0 = baseC0[right] * CFrame.Angles(math.rad(88), 0, 0)
-		if left then
-			left.C0 = baseC0[left] * CFrame.Angles(0, math.rad(-38), 0) * CFrame.Angles(math.rad(80), 0, 0)
-		end
-		if elbow then
-			elbow.C0 = baseC0[elbow] * CFrame.Angles(math.rad(20), 0, 0)
-		end
+		setJoint(right, CFrame.Angles(math.rad(88), 0, 0))
+		setJoint(left, CFrame.Angles(0, math.rad(-38), 0) * CFrame.Angles(math.rad(80), 0, 0))
+		setJoint(elbow, CFrame.Angles(math.rad(20), 0, 0))
 	elseif mode == "Melee" then
-		right.C0 = baseC0[right] * CFrame.Angles(math.rad(70), 0, math.rad(-10))
-		if left then
-			left.C0 = baseC0[left]
-		end
-		if elbow then
-			elbow.C0 = baseC0[elbow]
-		end
+		setJoint(right, CFrame.Angles(math.rad(70), 0, math.rad(-10)))
+		setJoint(left, CFrame.new())
+		setJoint(elbow, CFrame.new())
 	else
-		for _, m in ipairs({ right, left, elbow }) do
-			if m then
-				m.C0 = baseC0[m]
-			end
-		end
+		setJoint(right, CFrame.new())
+		setJoint(left, CFrame.new())
+		setJoint(elbow, CFrame.new())
 	end
 end
 
 -- A sword swing: the right arm sweeps over and down, then back to the hold pose
 function L.swingPose(character)
-	local part = character and character:FindFirstChild("RightUpperArm")
-	local right = part and part:FindFirstChild("RightShoulder")
-	if not right or not baseC0[right] then
+	local right = joint(character, "RightUpperArm", "RightShoulder")
+	if not right then
 		return
 	end
-	local base = baseC0[right]
-	local up = TweenService:Create(right, TweenInfo.new(0.08), { C0 = base * CFrame.Angles(math.rad(150), 0, math.rad(-25)) })
-	local down = TweenService:Create(right, TweenInfo.new(0.12, Enum.EasingStyle.Quad), { C0 = base * CFrame.Angles(math.rad(20), 0, math.rad(25)) })
-	local back = TweenService:Create(right, TweenInfo.new(0.2), { C0 = base * CFrame.Angles(math.rad(70), 0, math.rad(-10)) })
+	local function tween(time, offset)
+		return TweenService:Create(right.Target, TweenInfo.new(time, Enum.EasingStyle.Quad), { [right.Prop] = right.Base * offset })
+	end
+	local up = tween(0.08, CFrame.Angles(math.rad(150), 0, math.rad(-25)))
+	local down = tween(0.12, CFrame.Angles(math.rad(20), 0, math.rad(25)))
+	local back = tween(0.2, CFrame.Angles(math.rad(70), 0, math.rad(-10)))
 	up.Completed:Connect(function()
 		down:Play()
 	end)
