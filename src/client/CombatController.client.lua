@@ -334,9 +334,26 @@ local function getCharacter()
 	return character, humanoid, root
 end
 
+-- While sliding, pause the default walk/run animation so the slide pose shows clearly
+local function slideAnimations(on)
+	local character = player.Character
+	local animate = character and character:FindFirstChild("Animate")
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
+	if on and animator then
+		for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+			track:Stop(0.1)
+		end
+	end
+	if animate and animate:IsA("LocalScript") then
+		animate.Disabled = on
+	end
+end
+
 local function endSlide()
 	if sliding then
 		PoseRemote:FireServer("Slide", false)
+		slideAnimations(false)
 	end
 	sliding = false
 	slideReadyAt = os.clock() + 0.6
@@ -524,6 +541,7 @@ local function trySlide()
 	end
 	sliding = true
 	PoseRemote:FireServer("Slide", true)
+	slideAnimations(true)
 	slideStart = os.clock()
 	slideDir = humanoid.MoveDirection.Unit
 	slideSpeed = Config.SlideSpeed

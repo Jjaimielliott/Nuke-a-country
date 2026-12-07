@@ -3348,18 +3348,22 @@ function L.slidePose(character, on)
 	local rightHip = joint(character, "RightUpperLeg", "RightHip")
 	local leftHip = joint(character, "LeftUpperLeg", "LeftHip")
 	local rightKnee = joint(character, "RightLowerLeg", "RightKnee")
+	local leftKnee = joint(character, "LeftLowerLeg", "LeftKnee")
 	local function set(info, offset)
 		if info then
-			TweenService:Create(info.Target, TweenInfo.new(0.12, Enum.EasingStyle.Quad), { [info.Prop] = info.Base * offset }):Play()
+			TweenService:Create(info.Target, TweenInfo.new(0.1, Enum.EasingStyle.Quad), { [info.Prop] = info.Base * offset }):Play()
 		end
 	end
 	if on then
-		set(root, CFrame.new(0, -1.1, 0) * CFrame.Angles(math.rad(-55), 0, 0))
-		set(rightHip, CFrame.Angles(math.rad(70), 0, 0))
-		set(leftHip, CFrame.Angles(math.rad(35), 0, 0))
-		set(rightKnee, CFrame.Angles(math.rad(-10), 0, 0))
+		-- a baseball slide: hips drop to the floor, body leans back,
+		-- right leg kicked out in front, left leg tucked underneath
+		set(root, CFrame.new(0, -0.9, 0) * CFrame.Angles(math.rad(35), 0, 0))
+		set(rightHip, CFrame.Angles(math.rad(50), 0, 0))
+		set(rightKnee, CFrame.Angles(math.rad(-5), 0, 0))
+		set(leftHip, CFrame.Angles(math.rad(10), 0, math.rad(-10)))
+		set(leftKnee, CFrame.Angles(math.rad(-95), 0, 0))
 	else
-		for _, info in ipairs({ root, rightHip, leftHip, rightKnee }) do
+		for _, info in ipairs({ root, rightHip, leftHip, rightKnee, leftKnee }) do
 			set(info, CFrame.new())
 		end
 	end
