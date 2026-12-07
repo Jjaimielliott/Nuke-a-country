@@ -41,6 +41,7 @@ StateUpdate.OnClientEvent:Connect(function(state)
 end)
 
 local player = Players.LocalPlayer
+player.DevEnableMouseLock = false -- Shift is sprint (RIVALS-style), not shift-lock
 
 local combat = nil -- "Raid", "Defend" or nil
 local firing = false
@@ -343,7 +344,7 @@ local function exitCombat()
 	end)
 	local _, humanoid = getCharacter()
 	if humanoid then
-		humanoid.WalkSpeed = 16
+		humanoid.WalkSpeed = Config.CombatWalkSpeed
 		humanoid.CameraOffset = Vector3.zero
 	end
 	if viewmodel then
@@ -428,7 +429,7 @@ end)
 ---------------------------------------------------------------------------
 local function trySlide()
 	local _, humanoid, root = getCharacter()
-	if not combat or sliding or not humanoid or not root then
+	if sliding or not humanoid or not root then
 		return
 	end
 	if os.clock() < slideReadyAt or humanoid.FloorMaterial == Enum.Material.Air then
@@ -525,6 +526,15 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		setSlot(slotKeys[input.KeyCode])
 		return
 	end
+	-- RIVALS-style movement everywhere: Shift sprints, C / Ctrl slides,
+	-- jump out of a slide to keep the speed
+	if not processed and input.KeyCode == Enum.KeyCode.LeftShift then
+		sprinting = true
+		return
+	elseif not processed and (input.KeyCode == Enum.KeyCode.C or input.KeyCode == Enum.KeyCode.LeftControl) then
+		trySlide()
+		return
+	end
 	if not combat then
 		if input.UserInputType == Enum.UserInputType.MouseButton1 and not processed and armed() then
 			firing = true
@@ -533,10 +543,6 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	end
 	if input.UserInputType == Enum.UserInputType.MouseButton1 and not processed then
 		firing = true
-	elseif input.KeyCode == Enum.KeyCode.LeftShift then
-		sprinting = true
-	elseif input.KeyCode == Enum.KeyCode.C or input.KeyCode == Enum.KeyCode.LeftControl then
-		trySlide()
 	elseif input.KeyCode == Enum.KeyCode.H and combat == "Raid" and not processed then
 		ReturnHomeRemote:InvokeServer()
 	end
@@ -586,56 +592,8 @@ end
 ---------------------------------------------------------------------------
 -- Every frame
 ---------------------------------------------------------------------------
-RunService.RenderStepped:Connect(function(dt)
-	local weaponId, weapon = currentWeapon()
-	weaponLabel.Text = string.format("%s Lv %d  [%d %s]", weapon.Name, weaponLevels[weaponId] or 0, slot, Config.WeaponSlots[slot] or "")
-	weaponLabel.TextColor3 = weapon.Glow
-	swing = math.max(swing - dt * 5, 0)
-	if not combat then
-		if armed() then
-			local mouse = UserInputService:GetMouseLocation()
-			crosshair.Position = UDim2.fromOffset(mouse.X, mouse.Y)
-			hitMark.Position = UDim2.fromOffset(mouse.X, mouse.Y)
-			local t = os.clock()
-			if firing and t - lastShot >= weapon.FireRate then
-				lastShot = t
-				shoot()
-			end
-			recoil = math.max(recoil - dt * 4, 0)
-		end
-		return
-	end
-	crosshair.Position = UDim2.fromScale(0.5, 0.5)
-	hitMark.Position = UDim2.fromScale(0.5, 0.5)
-	local _, humanoid, root = getCharacter()
-	if not humanoid or not root or humanoid.Health <= 0 then
-		return
-	end
-	local t = os.clock()
-
-	-- Banner
-	if combat == "Raid" then
-		local left = (player:GetAttribute("RaidEndsAt") or 0) - workspace:GetServerTimeNow()
-		banner.Text = string.format("RAIDING  •  %ds  •  PLUNDER buildings (hold E)  •  H = Return Home", math.max(0, math.ceil(left)))
-	else
-		banner.Text = "DEFEND YOUR BASE! Stop the raider before they crack your vault"
-	end
-
-	-- Shooting
-	if firing and t - lastShot >= weapon.FireRate then
-		lastShot = t
-		shoot()
-	end
-	recoil = math.max(recoil - dt * 4, 0)
-	local spread = 5 + recoil * 10 + (sliding and 4 or 0)
-	for _, info in ipairs(bars) do
-		local base = info.Base
-		local sx = base.X.Offset == 0 and 0 or (base.X.Offset > 0 and spread or -spread)
-		local sy = base.Y.Offset == 0 and 0 or (base.Y.Offset > 0 and spread or -spread)
-		info.Bar.Position = UDim2.new(0.5, sx, 0.5, sy)
-	end
-
-	-- Movement
+-- Movement (sprint, slide, slide-jump momentum, camera dip). Runs in and out of combat.
+local function moveStep(dt, t, humanoid, root)
 	local velocity = root.AssemblyLinearVelocity
 	if sliding then
 		local a = (t - slideStart) / Config.SlideTime
@@ -673,6 +631,64 @@ RunService.RenderStepped:Connect(function(dt)
 	-- Camera dips while sliding
 	local targetOffset = sliding and Vector3.new(0, -1.8, 0) or Vector3.zero
 	humanoid.CameraOffset = humanoid.CameraOffset:Lerp(targetOffset, math.min(dt * 12, 1))
+
+	return velocity
+end
+
+RunService.RenderStepped:Connect(function(dt)
+	local weaponId, weapon = currentWeapon()
+	weaponLabel.Text = string.format("%s Lv %d  [%d %s]", weapon.Name, weaponLevels[weaponId] or 0, slot, Config.WeaponSlots[slot] or "")
+	weaponLabel.TextColor3 = weapon.Glow
+	swing = math.max(swing - dt * 5, 0)
+	if not combat then
+		if armed() then
+			local mouse = UserInputService:GetMouseLocation()
+			crosshair.Position = UDim2.fromOffset(mouse.X, mouse.Y)
+			hitMark.Position = UDim2.fromOffset(mouse.X, mouse.Y)
+			local t = os.clock()
+			if firing and t - lastShot >= weapon.FireRate then
+				lastShot = t
+				shoot()
+			end
+			recoil = math.max(recoil - dt * 4, 0)
+		end
+		local _, humanoid, root = getCharacter()
+		if humanoid and root and humanoid.Health > 0 then
+			moveStep(dt, os.clock(), humanoid, root)
+		end
+		return
+	end
+	crosshair.Position = UDim2.fromScale(0.5, 0.5)
+	hitMark.Position = UDim2.fromScale(0.5, 0.5)
+	local _, humanoid, root = getCharacter()
+	if not humanoid or not root or humanoid.Health <= 0 then
+		return
+	end
+	local t = os.clock()
+
+	-- Banner
+	if combat == "Raid" then
+		local left = (player:GetAttribute("RaidEndsAt") or 0) - workspace:GetServerTimeNow()
+		banner.Text = string.format("RAIDING  •  %ds  •  PLUNDER buildings (hold E)  •  H = Return Home", math.max(0, math.ceil(left)))
+	else
+		banner.Text = "DEFEND YOUR BASE! Stop the raider before they crack your vault"
+	end
+
+	-- Shooting
+	if firing and t - lastShot >= weapon.FireRate then
+		lastShot = t
+		shoot()
+	end
+	recoil = math.max(recoil - dt * 4, 0)
+	local spread = 5 + recoil * 10 + (sliding and 4 or 0)
+	for _, info in ipairs(bars) do
+		local base = info.Base
+		local sx = base.X.Offset == 0 and 0 or (base.X.Offset > 0 and spread or -spread)
+		local sy = base.Y.Offset == 0 and 0 or (base.Y.Offset > 0 and spread or -spread)
+		info.Bar.Position = UDim2.new(0.5, sx, 0.5, sy)
+	end
+
+	local velocity = moveStep(dt, t, humanoid, root)
 
 	-- Viewmodel follows the camera with a little bob and recoil
 	if viewmodel then

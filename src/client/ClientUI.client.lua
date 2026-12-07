@@ -2246,6 +2246,178 @@ R.Boom.OnClientEvent:Connect(function(center, radius)
 	end)
 end)
 
+---------------------------------------------------------------------------
+-- MINIMAL HUD (Nuke a Planet style): text links top-left, money top-right,
+-- a small launch button. Restyles the panels built above.
+---------------------------------------------------------------------------
+do
+	local function plain(b, color)
+		b.BackgroundTransparency = 1
+		b.TextColor3 = color
+		b.TextStrokeTransparency = 0.2
+		b.TextXAlignment = Enum.TextXAlignment.Left
+		for _, child in ipairs(b:GetChildren()) do
+			if child:IsA("UIStroke") then
+				child.Enabled = false
+			end
+		end
+	end
+	-- side buttons become a list of coloured words in the top-left
+	side.AnchorPoint = Vector2.new(0, 0)
+	side.Position = UDim2.fromOffset(14, 58)
+	side.Size = UDim2.fromOffset(220, 330)
+	for _, child in ipairs(side:GetChildren()) do
+		if child:IsA("UIListLayout") then
+			child.Padding = UDim.new(0, 2)
+		elseif child:IsA("TextButton") then
+			child.Size = UDim2.fromOffset(220, 30)
+			local color = child.BackgroundColor3
+			if color.R + color.G + color.B < 0.6 then
+				color = WHITE
+			end
+			plain(child, color)
+		end
+	end
+	-- money stack in the top-right
+	top.AnchorPoint = Vector2.new(1, 0)
+	top.Position = UDim2.new(1, -12, 0, 8)
+	top.Size = UDim2.fromOffset(300, 128)
+	top.BackgroundTransparency = 1
+	for _, child in ipairs(top:GetChildren()) do
+		if child:IsA("UIStroke") then
+			child.Enabled = false
+		end
+	end
+	cashLabel.AnchorPoint = Vector2.new(1, 0)
+	cashLabel.Position = UDim2.new(1, -6, 0, 0)
+	cashLabel.Size = UDim2.new(1, -12, 0, 36)
+	cashLabel.TextXAlignment = Enum.TextXAlignment.Right
+	cashLabel.TextStrokeTransparency = 0.2
+	uraniumLabel.AnchorPoint = Vector2.new(1, 0)
+	uraniumLabel.Position = UDim2.new(1, -6, 0, 38)
+	uraniumLabel.Size = UDim2.new(1, -12, 0, 28)
+	uraniumLabel.TextStrokeTransparency = 0.2
+	gemLabel.AnchorPoint = Vector2.new(1, 0)
+	gemLabel.Position = UDim2.new(1, -6, 0, 68)
+	gemLabel.Size = UDim2.new(1, -12, 0, 22)
+	gemLabel.TextXAlignment = Enum.TextXAlignment.Right
+	gemLabel.TextStrokeTransparency = 0.2
+	rateLabel.Visible = false
+	targetLabel.Visible = false
+	defenseLabel.Visible = false
+	buildingLabel.AnchorPoint = Vector2.new(1, 0)
+	buildingLabel.Position = UDim2.new(1, -6, 0, 94)
+	buildingLabel.Size = UDim2.new(1, -12, 0, 16)
+	buildingLabel.TextXAlignment = Enum.TextXAlignment.Right
+	-- level pill in the top-left, above the links
+	rankBack.Parent = gui
+	rankBack.AnchorPoint = Vector2.new(0, 0)
+	rankBack.Position = UDim2.fromOffset(14, 14)
+	rankBack.Size = UDim2.fromOffset(220, 30)
+	scaled(rankBack)
+	-- smaller launch button and action bar
+	launchButton.Size = UDim2.fromOffset(220, 60)
+	launchButton.Position = UDim2.new(0.5, 0, 1, -16)
+	for _, child in ipairs(launchButton:GetChildren()) do
+		if child:IsA("UIStroke") then
+			child.Thickness = 1.5
+		end
+	end
+	weaponBar.Position = UDim2.new(0.5, 0, 1, -84)
+	weaponBar.Size = UDim2.fromOffset(400, 38)
+	for _, child in ipairs(weaponBar:GetChildren()) do
+		if child:IsA("TextButton") then
+			child.Size = UDim2.fromOffset(120, 38)
+		end
+	end
+end
+
+---------------------------------------------------------------------------
+-- MOVE BUILDINGS: press T at one of your buildings, then click a spot on your
+-- base or an island you bought. Right-click / Esc cancels.
+---------------------------------------------------------------------------
+do
+	local ghost = make("Part", {
+		Name = "MoveGhost",
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		CastShadow = false,
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.4, 10, 10),
+		Color = Color3.fromRGB(80, 200, 255),
+		Material = Enum.Material.Neon,
+		Transparency = 1,
+	}, workspace)
+	local moveBanner = text({
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 90),
+		Size = UDim2.fromOffset(600, 40),
+		BackgroundTransparency = 0.2,
+		BackgroundColor3 = Color3.fromRGB(20, 60, 110),
+		Font = Enum.Font.GothamBlack,
+		TextColor3 = WHITE,
+		Visible = false,
+		ZIndex = 40,
+	}, gui)
+	corner(moveBanner, 10)
+	local moving = nil -- { Id, Radius }
+	local spot = nil
+	local stepper = nil
+	local function stopMoving()
+		moving = nil
+		ghost.Transparency = 1
+		moveBanner.Visible = false
+		if stepper then
+			stepper:Disconnect()
+			stepper = nil
+		end
+	end
+	R.MoveModeRemote = remote("MoveMode")
+	R.MoveBuildingRemote = remote("MoveBuilding")
+	R.MoveModeRemote.OnClientEvent:Connect(function(id, radius)
+		moving = { Id = id, Radius = radius }
+		ghost.Size = Vector3.new(0.4, radius * 2, radius * 2)
+		moveBanner.Text = "Click where to put your " .. (Config.BuildingNames[id] or id) .. "  •  Right-click: cancel"
+		moveBanner.Visible = true
+		if stepper then
+			stepper:Disconnect()
+		end
+		stepper = RunService.RenderStepped:Connect(function()
+			local camera = workspace.CurrentCamera
+			local mouse = UserInputService:GetMouseLocation()
+			local ray = camera:ViewportPointToRay(mouse.X, mouse.Y)
+			local params = RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances = { player.Character, ghost }
+			local result = workspace:Raycast(ray.Origin, ray.Direction * 1500, params)
+			if result then
+				spot = Vector3.new(result.Position.X, 0, result.Position.Z)
+				ghost.CFrame = CFrame.new(spot + Vector3.new(0, 0.5, 0)) * CFrame.Angles(0, 0, math.rad(90))
+				ghost.Transparency = 0.5
+			end
+		end)
+	end)
+	UserInputService.InputBegan:Connect(function(input, processed)
+		if not moving or processed then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.Escape or input.UserInputType == Enum.UserInputType.MouseButton2 then
+			stopMoving()
+		elseif (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) and spot then
+			local id = moving.Id
+			local ok, message = R.MoveBuildingRemote:InvokeServer(id, spot)
+			if ok then
+				toast((Config.BuildingNames[id] or id) .. " moved!", 2)
+				stopMoving()
+			else
+				toast(message or "Can't put it there.")
+			end
+		end
+	end)
+end
+
 task.spawn(function()
 	local firstState, message = R.HelloRemote:InvokeServer()
 	if firstState then

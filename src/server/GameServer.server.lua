@@ -47,6 +47,8 @@ R.HitMarker = newRemote("RemoteEvent", "HitMarker")
 R.SetTargetRemote = newRemote("RemoteFunction", "SetTarget")
 R.SetAimRemote = newRemote("RemoteFunction", "SetAim")
 R.TargetInfoRemote = newRemote("RemoteFunction", "TargetInfo")
+R.MoveModeRemote = newRemote("RemoteEvent", "MoveMode")
+R.MoveBuildingRemote = newRemote("RemoteFunction", "MoveBuilding")
 R.ShootDownRemote = newRemote("RemoteFunction", "ShootDown")
 R.LockRemote = newRemote("RemoteFunction", "Lock")
 R.BuyRemote = newRemote("RemoteFunction", "Buy")
@@ -263,6 +265,19 @@ L.TROOP_TURRET_SPOTS = {
 	Vector3.new(0, 0, 44),
 	Vector3.new(0, 0, -4),
 }
+
+-- Movable buildings: each one's offset from its default spot (data.Layout)
+L.MOVABLE = { Launch = 50, Reactor = 20, Bank = 16, AirDefense = 16, Barracks = 18, Depot = 22 } -- footprint radius
+L.BASE_HALF = 100 -- the concrete base pad is 200 x 200
+L.CITY_INNER = 108 -- the city starts this far from the centre
+L.ROAD = 130 -- ring road distance from the centre
+function L.off(plot, id)
+	return plot.Off and plot.Off[id] or Vector3.zero
+end
+-- where a building group sits (world space)
+function L.at(plot, id, localSpot)
+	return plot.Origin + localSpot + L.off(plot, id)
+end
 
 L.PLUNDER = {
 	Bank = 0.05,
@@ -846,11 +861,12 @@ local function rebuildLaunch(plot, data)
 	local o = plot.Origin
 
 	-- control console
-	box(b.Folder, Vector3.new(10, 4, 6), o + L.LAUNCH_SPOT + Vector3.new(0, 2, 0), Color3.fromRGB(60, 64, 72), Enum.Material.DiamondPlate)
-	box(b.Folder, Vector3.new(8, 2, 1), o + L.LAUNCH_SPOT + Vector3.new(0, 5, -2.2), Color3.fromRGB(40, 200, 255), Enum.Material.Neon)
+	local _ = o
+	box(b.Folder, Vector3.new(10, 4, 6), L.at(plot, "Launch", L.LAUNCH_SPOT) + Vector3.new(0, 2, 0), Color3.fromRGB(60, 64, 72), Enum.Material.DiamondPlate)
+	box(b.Folder, Vector3.new(8, 2, 1), L.at(plot, "Launch", L.LAUNCH_SPOT) + Vector3.new(0, 5, -2.2), Color3.fromRGB(40, 200, 255), Enum.Material.Neon)
 
 	for i = 1, Config.SiloCount(data) do
-		local p = o + L.PAD_SPOTS[i]
+		local p = L.at(plot, "Launch", L.PAD_SPOTS[i])
 		box(b.Folder, Vector3.new(16, 1.5, 16), p + Vector3.new(0, 0.75, 0), Color3.fromRGB(40, 42, 48), Enum.Material.DiamondPlate)
 		local light = box(b.Folder, Vector3.new(16.4, 0.4, 16.4), p + Vector3.new(0, 1.4, 0), Color3.fromRGB(255, 60, 60), Enum.Material.Neon, { CanCollide = false })
 		local rocket = buildRocketModel(b.Folder, p + Vector3.new(0, 1.5, 0), skin)
@@ -902,7 +918,7 @@ local function rebuildReactor(plot, data)
 	b.Folder:ClearAllChildren()
 	b.Saved = {}
 	local level = data.Upgrades.Reactor
-	local p = plot.Origin + L.REACTOR_SPOT
+	local p = L.at(plot, "Reactor", L.REACTOR_SPOT)
 	box(b.Folder, Vector3.new(26, 1, 26), p + Vector3.new(0, 0.5, 0), Color3.fromRGB(50, 52, 58), Enum.Material.DiamondPlate)
 	if level > 0 then
 		local height = 16 + math.min(level, 30) * 0.5
@@ -967,7 +983,7 @@ local function rebuildBank(plot, data)
 	local b = plot.B.Bank
 	b.Folder:ClearAllChildren()
 	b.Saved = {}
-	local p = plot.Origin + L.BANK_SPOT
+	local p = L.at(plot, "Bank", L.BANK_SPOT)
 	box(b.Folder, Vector3.new(18, 1, 12), p + Vector3.new(0, 0.5, 0), Color3.fromRGB(200, 200, 195), Enum.Material.Marble)
 	box(b.Folder, Vector3.new(16, 9, 10), p + Vector3.new(0, 5.5, 0), Color3.fromRGB(235, 235, 228), Enum.Material.Marble)
 	make("WedgePart", {
@@ -998,7 +1014,7 @@ local function rebuildAirDefense(plot, data)
 	b.Folder:ClearAllChildren()
 	b.Saved = {}
 	plot.Turrets = {}
-	local p = plot.Origin + L.AIR_HQ_SPOT
+	local p = L.at(plot, "AirDefense", L.AIR_HQ_SPOT)
 	box(b.Folder, Vector3.new(8, 6, 8), p + Vector3.new(0, 3, 0), Color3.fromRGB(70, 80, 70), Enum.Material.Metal)
 	local dish = make("Part", {
 		Anchored = true,
@@ -1101,7 +1117,7 @@ end
 
 local function buildSoldier(plot, i)
 	local angle = math.rad((i - 1) * 30)
-	local center = plot.Origin + Vector3.new(30, 0, 18)
+	local center = L.at(plot, "Barracks", Vector3.new(30, 0, 18))
 	local p = center + Vector3.new(math.cos(angle) * 18, 0, math.sin(angle) * 18)
 	local facing = CFrame.lookAt(p + Vector3.new(0, 3, 0), p + Vector3.new(0, 3, 0) + (p - center))
 	local torso = make("Part", {
@@ -1166,7 +1182,7 @@ local function rebuildBarracks(plot, data)
 	local b = plot.B.Barracks
 	b.Folder:ClearAllChildren()
 	b.Saved = {}
-	local p = plot.Origin + L.BARRACKS_SPOT
+	local p = L.at(plot, "Barracks", L.BARRACKS_SPOT)
 	box(b.Folder, Vector3.new(18, 7, 10), p + Vector3.new(0, 3.5, 0), Color3.fromRGB(95, 105, 75), Enum.Material.Concrete)
 	box(b.Folder, Vector3.new(19, 1, 11), p + Vector3.new(0, 7.5, 0), Color3.fromRGB(70, 80, 55), Enum.Material.Metal)
 	box(b.Folder, Vector3.new(4, 5, 0.4), p + Vector3.new(0, 2.5, -5.1), Color3.fromRGB(40, 40, 40))
@@ -1211,8 +1227,9 @@ end
 local function rebuildDock(plot, data)
 	plot.DockFolder:ClearAllChildren()
 	local o = plot.Origin
-	box(plot.DockFolder, Vector3.new(10, 1, 50), o + Vector3.new(0, 0.2, 95), Color3.fromRGB(120, 90, 60), Enum.Material.WoodPlanks)
-	local boatCFrame = CFrame.new(o + Vector3.new(14, -2.5, 122))
+	local edge = Config.IslandSize / 2
+	box(plot.DockFolder, Vector3.new(10, 1, edge - 58), o + Vector3.new(0, 0.2, (70 + edge + 12) / 2), Color3.fromRGB(120, 90, 60), Enum.Material.WoodPlanks)
+	local boatCFrame = CFrame.new(o + Vector3.new(14, -2.5, edge + 12))
 	local docked = buildBoatModel(data, boatCFrame * CFrame.new(0, -1.5, 0), plot.DockFolder)
 	if not docked then
 		local length = 18 + data.Upgrades.Boat
@@ -1228,7 +1245,7 @@ local function inCityRing(x, z, practice)
 	if practice then
 		return true
 	end
-	return (math.abs(x) > 78 or math.abs(z) > 78)
+	return (math.abs(x) > L.CITY_INNER or math.abs(z) > L.CITY_INNER)
 		and not (math.abs(x) < 14 and z > 60)
 		and (Vector3.new(x, 0, z) - L.DEPOT_SPOT).Magnitude > 24
 end
@@ -1289,7 +1306,7 @@ local function buildCity(target, level, skin, practice)
 	local half = size / 2
 	local roadColor = style == 1 and skin.Ground:Lerp(Color3.fromRGB(90, 70, 50), 0.6) or Color3.fromRGB(45, 47, 52)
 	local roadMat = style == 1 and Enum.Material.Ground or Enum.Material.Asphalt
-	for _, c in ipairs(practice and { -26, 26 } or { -91, 91 }) do
+	for _, c in ipairs(practice and { -26, 26 } or { -L.ROAD, L.ROAD }) do
 		box(target.CountryFolder, Vector3.new(size - 4, 0.3, 3.4), origin + Vector3.new(0, 0.15, c), roadColor, roadMat, { CanCollide = false })
 		box(target.CountryFolder, Vector3.new(3.4, 0.3, size - 4), origin + Vector3.new(c, 0.15, 0), roadColor, roadMat, { CanCollide = false })
 		if style >= 2 then
@@ -1304,7 +1321,7 @@ local function buildCity(target, level, skin, practice)
 	local spacing = 13
 	for gx = -half + 7.5, half - 7.5, spacing do
 		for gz = -half + 7.5, half - 7.5, spacing do
-			if inCityRing(gx, gz, practice) and math.abs(math.abs(gx) - 91) > 4 and math.abs(math.abs(gz) - 91) > 4 and rng:NextNumber() < fill then
+			if inCityRing(gx, gz, practice) and math.abs(math.abs(gx) - L.ROAD) > 4 and math.abs(math.abs(gz) - L.ROAD) > 4 and rng:NextNumber() < fill then
 				local base = origin + Vector3.new(gx + rng:NextNumber(-1, 1), 0, gz + rng:NextNumber(-1, 1))
 				local g = base.Y
 				local w = rng:NextNumber(6.5, 9.5)
@@ -1533,7 +1550,7 @@ local function buildUpgradePads(plot)
 	for buildingId, upgradeIds in pairs(Config.BuildingUpgrades) do
 		local anchor = L.PAD_ANCHORS[buildingId]
 		for i, id in ipairs(upgradeIds) do
-			local base = plot.Origin + anchor + Vector3.new((i - 1) * 13, 0, 0)
+			local base = L.at(plot, buildingId, anchor) + Vector3.new((i - 1) * 13, 0, 0)
 			local station = box(plot.Folder, Vector3.new(6, 2.5, 6), base + Vector3.new(3, 1.25, 0), Color3.fromRGB(55, 58, 66), Enum.Material.DiamondPlate)
 			box(plot.Folder, Vector3.new(5, 0.3, 5), base + Vector3.new(3, 2.65, 0), Color3.fromRGB(90, 220, 120), Enum.Material.Neon, { CanCollide = false })
 			local prompts = {}
@@ -1591,7 +1608,7 @@ local function rebuildDepot(plot, data)
 	local b = plot.B.Depot
 	b.Folder:ClearAllChildren()
 	b.Saved = {}
-	local p = plot.Origin + L.DEPOT_SPOT
+	local p = L.at(plot, "Depot", L.DEPOT_SPOT)
 	box(b.Folder, Vector3.new(40, 1, 16), p + Vector3.new(0, 0.5, 0), Color3.fromRGB(45, 45, 52), Enum.Material.DiamondPlate)
 	local colors = { Airstrike = Color3.fromRGB(230, 120, 40), Barrage = Color3.fromRGB(230, 70, 40), Hannibal = Color3.fromRGB(160, 50, 220) }
 	for id, x in pairs(L.DEPOT_WEAPONS) do
@@ -1600,6 +1617,53 @@ local function rebuildDepot(plot, data)
 	end
 	if b.Wrecked then
 		wreckVisual(b)
+	end
+end
+
+---------------------------------------------------------------------------
+-- Island expansions: extra round islands joined to yours by a bridge
+---------------------------------------------------------------------------
+function L.expansionCenters(plot, count)
+	local out = Vector3.new(plot.Origin.X, 0, plot.Origin.Z)
+	out = out.Magnitude > 1 and out.Unit or Vector3.new(1, 0, 0)
+	local side = Vector3.new(-out.Z, 0, out.X)
+	local dirs = { out, side, -side }
+	local list = {}
+	for i = 1, math.min(count, #dirs) do
+		table.insert(list, { Center = plot.Origin + dirs[i] * Config.ExpansionDistance, Dir = dirs[i] })
+	end
+	return list
+end
+
+function L.buildExpansions(plot, data)
+	if plot.ExpansionFolder then
+		plot.ExpansionFolder:Destroy()
+	end
+	plot.ExpansionFolder = make("Folder", { Name = "Expansions" }, plot.Folder)
+	plot.Expansions = L.expansionCenters(plot, data.Upgrades.Expansion or 0)
+	local skin = Config.CountrySkins[data.EquippedCountry] or Config.CountrySkins.Grassland
+	local floor = Config.Floors[data.EquippedFloor or "Default"]
+	local ground = floor and floor.Ground or skin.Ground
+	local material = floor and floor.Material or skin.Material
+	local radius = Config.ExpansionRadius
+	for i, info in ipairs(plot.Expansions) do
+		local c = info.Center
+		cylinderUp(plot.ExpansionFolder, 14, radius * 2, c + Vector3.new(0, -7, 0), ground, material)
+		cylinderUp(plot.ExpansionFolder, 0.4, radius * 2 - 16, c + Vector3.new(0, 0.2, 0), Color3.fromRGB(75, 85, 78), Enum.Material.Concrete)
+		-- bridge from your island's edge
+		local startPoint = plot.Origin + info.Dir * (Config.IslandSize / 2 - 2)
+		local endPoint = c - info.Dir * (radius - 2)
+		local length = (endPoint - startPoint).Magnitude
+		make("Part", {
+			Anchored = true,
+			Size = Vector3.new(14, 1, length),
+			CFrame = CFrame.lookAt((startPoint + endPoint) / 2, endPoint) + Vector3.new(0, -0.5, 0),
+			Color = Color3.fromRGB(120, 90, 60),
+			Material = Enum.Material.WoodPlanks,
+		}, plot.ExpansionFolder)
+		local sign = anchorPart(c + Vector3.new(0, 14, 0), plot.ExpansionFolder)
+		local _, label = makeBillboard(sign, "Island " .. (i + 1), UDim2.fromScale(14, 3))
+		label.Parent.MaxDistance = 400
 	end
 end
 
@@ -1635,9 +1699,15 @@ local function buildPlot(player, index, data)
 		ShieldUntil = now() + Config.JoinShield,
 		LockReadyAt = 0,
 		TargetUserId = 0,
+		Off = {},
 	}
+	for id, v in pairs(data.Layout or {}) do
+		if L.MOVABLE[id] and type(v) == "table" and type(v.X) == "number" and type(v.Z) == "number" then
+			plot.Off[id] = Vector3.new(v.X, 0, v.Z)
+		end
+	end
 
-	box(folder, Vector3.new(140, 0.4, 140), o + Vector3.new(0, 0, 0), Color3.fromRGB(75, 85, 78), Enum.Material.Concrete, { Name = "BasePad" })
+	box(folder, Vector3.new(L.BASE_HALF * 2, 0.4, L.BASE_HALF * 2), o + Vector3.new(0, 0, 0), Color3.fromRGB(75, 85, 78), Enum.Material.Concrete, { Name = "BasePad" })
 
 	plot.Shield = make("Part", {
 		Name = "ShieldBubble",
@@ -1647,29 +1717,56 @@ local function buildPlot(player, index, data)
 		CanTouch = false,
 		CastShadow = false,
 		Shape = Enum.PartType.Ball,
-		Size = Vector3.one * 260,
+		Size = Vector3.one * (Config.IslandSize + 60),
 		Position = o,
 		Color = Color3.fromRGB(90, 170, 255),
 		Material = Enum.Material.ForceField,
 		Transparency = 1,
 	}, folder)
 
-	local signPart = anchorPart(o + L.LAUNCH_SPOT + Vector3.new(0, 30, 0), folder)
+	local signPart = anchorPart(L.at(plot, "Launch", L.LAUNCH_SPOT) + Vector3.new(0, 30, 0), folder)
 	local _, signLabel = makeBillboard(signPart, player.DisplayName .. "'s Base", UDim2.fromScale(30, 6))
 	signLabel.Parent.MaxDistance = 2000
 	plot.SignLabel = signLabel
 
-	makeBuilding(plot, "Launch", L.LAUNCH_SPOT, 12)
-	makeBuilding(plot, "Reactor", L.REACTOR_SPOT, 34)
-	makeBuilding(plot, "Bank", L.BANK_SPOT, 18)
-	makeBuilding(plot, "AirDefense", L.AIR_HQ_SPOT, 16)
-	makeBuilding(plot, "Barracks", L.BARRACKS_SPOT, 14)
-	makeBuilding(plot, "Depot", L.DEPOT_SPOT, 14)
+	makeBuilding(plot, "Launch", L.LAUNCH_SPOT + L.off(plot, "Launch"), 12)
+	makeBuilding(plot, "Reactor", L.REACTOR_SPOT + L.off(plot, "Reactor"), 34)
+	makeBuilding(plot, "Bank", L.BANK_SPOT + L.off(plot, "Bank"), 18)
+	makeBuilding(plot, "AirDefense", L.AIR_HQ_SPOT + L.off(plot, "AirDefense"), 16)
+	makeBuilding(plot, "Barracks", L.BARRACKS_SPOT + L.off(plot, "Barracks"), 14)
+	makeBuilding(plot, "Depot", L.DEPOT_SPOT + L.off(plot, "Depot"), 14)
+	L.buildExpansions(plot, data)
+
+	-- Move prompts: walk up to one of your buildings and press T to move it
+	for id in pairs(L.MOVABLE) do
+		local building = plot.B[id]
+		if building then
+			local prompt = make("ProximityPrompt", {
+				ActionText = "Move building",
+				ObjectText = Config.BuildingNames[id] or id,
+				KeyboardKeyCode = Enum.KeyCode.T,
+				HoldDuration = 0,
+				MaxActivationDistance = 30,
+				RequiresLineOfSight = false,
+				UIOffset = Vector2.new(0, 60),
+			}, building.Anchor)
+			prompt.Triggered:Connect(function(who)
+				if who ~= player then
+					return
+				end
+				if plot.Raider or combatPlot[player] then
+					fire(R.Notify, player, "You can't move buildings during a raid.")
+					return
+				end
+				fire(R.MoveModeRemote, player, id, L.MOVABLE[id])
+			end)
+		end
+	end
 
 	-- Weapons Depot: fire special weapons from here
 	plot.DepotPrompts = {}
 	for id, x in pairs(L.DEPOT_WEAPONS) do
-		local holder = anchorPart(o + L.DEPOT_SPOT + Vector3.new(x, 4, 0), folder)
+		local holder = anchorPart(L.at(plot, "Depot", L.DEPOT_SPOT) + Vector3.new(x, 4, 0), folder)
 		plot.DepotPrompts[id] = make("ProximityPrompt", {
 			ActionText = "Fire " .. Config.Specials[id].Name,
 			ObjectText = "x0",
@@ -1714,7 +1811,7 @@ local function buildPlot(player, index, data)
 	end
 
 	-- Bank collect pad
-	local collect = box(folder, Vector3.new(7, 0.4, 7), o + L.BANK_COLLECT_SPOT + Vector3.new(0, 0.2, 0), Color3.fromRGB(255, 200, 60), Enum.Material.Neon, { CanCollide = false })
+	local collect = box(folder, Vector3.new(7, 0.4, 7), L.at(plot, "Reactor", L.BANK_COLLECT_SPOT) + Vector3.new(0, 0.2, 0), Color3.fromRGB(255, 200, 60), Enum.Material.Neon, { CanCollide = false })
 	makeBillboard(collect, "COLLECT", UDim2.fromScale(8, 2), Vector3.new(0, 3, 0), Color3.fromRGB(255, 220, 120))
 	local collectCooldown = 0
 	collect.Touched:Connect(function(hit)
@@ -2668,8 +2765,8 @@ local function startBoatRaid(attacker, victim)
 	local root = aliveRoot(attacker)
 	root.Anchored = true
 
-	local from = attackerPlot.Origin + Vector3.new(0, -2.5, 130)
-	local to = victimPlot.Origin + Vector3.new(0, -2.5, 130)
+	local from = attackerPlot.Origin + Vector3.new(0, -2.5, Config.IslandSize / 2 + 10)
+	local to = victimPlot.Origin + Vector3.new(0, -2.5, Config.IslandSize / 2 + 10)
 	local distance = (to - from).Magnitude
 	local duration = math.clamp(distance / Config.BoatSpeedFor(data), 2, 10)
 	local direction = (to - from).Magnitude > 0.1 and (to - from).Unit or Vector3.new(1, 0, 0)
@@ -3405,6 +3502,7 @@ local function equipSkin(player, kind, id)
 	elseif kind == "Floor" and data.Floors[id] and Config.Floors[id] then
 		data.EquippedFloor = id
 		buildCountry(plot, data)
+		L.buildExpansions(plot, data)
 	else
 		return false, "You don't own that skin yet."
 	end
@@ -3505,6 +3603,9 @@ buyUpgrade = function(player, id, currency)
 		end
 	elseif id == "Boat" then
 		rebuildDock(plot, data)
+	elseif id == "Expansion" then
+		L.buildExpansions(plot, data)
+		fire(R.Notify, player, "New island! Walk over the bridge, and move buildings onto it (press T at a building).")
 	elseif id == "CountrySize" then
 		buildCountry(plot, data)
 		fire(R.Notify, player, "Your country grew into " .. Config.Country(data).Name .. "!")
@@ -3692,6 +3793,13 @@ local function loadData(player)
 			data.EquippedCountry = "Grassland"
 		end
 		mergeFlags(data.Floors, saved.Floors, Config.Floors)
+		if type(saved.Layout) == "table" then
+			for id, v in pairs(saved.Layout) do
+				if L.MOVABLE[id] and type(v) == "table" and type(v.X) == "number" and type(v.Z) == "number" then
+					data.Layout[id] = { X = v.X, Z = v.Z }
+				end
+			end
+		end
 		if not data.Floors[data.EquippedFloor] then
 			data.EquippedFloor = "Default"
 		end
@@ -3812,25 +3920,8 @@ local function onCharacterAdded(player, character)
 	end
 end
 
-local function onPlayerAdded(player)
-	local index = claimPlot(player)
-	if not index then
-		player:Kick("This server is full. Try another one!")
-		return
-	end
-	local data, loaded = loadData(player)
-	if not player.Parent then
-		plotOwners[index] = nil
-		return
-	end
-	if not loaded then
-		noSave[player] = true
-	end
-
-	pendingMessage[player] = applyOfflineEarnings(data)
-	playerData[player] = data
-	local plot = buildPlot(player, index, data)
-	playerPlot[player] = plot
+-- Wrecks from last time, and the prompts that need the player (used on join and after moving buildings)
+function L.setupPlot(player, plot, data)
 	-- bring back damage / wrecks from last time
 	for id, state in pairs(data.Buildings) do
 		local building = plot.B[id]
@@ -3870,6 +3961,87 @@ local function onPlayerAdded(player)
 			fire(R.OpenPickerRemote, player, "Skills")
 		end
 	end)
+
+end
+
+-- Rebuild your whole base after moving a building, keeping timers and targets
+function L.relayout(player)
+	local old = playerPlot[player]
+	local data = playerData[player]
+	if not old or not data then
+		return
+	end
+	snapshotBuildings(player)
+	clearDefenseParts(old)
+	old.Folder:Destroy()
+	local plot = buildPlot(player, old.Index, data)
+	for _, key in ipairs({ "NextLaunch", "SpecialReadyAt", "ShieldUntil", "LockReadyAt", "TargetUserId", "LastTarget", "Aim" }) do
+		plot[key] = old[key]
+	end
+	playerPlot[player] = plot
+	L.setupPlot(player, plot, data)
+	refresh(player)
+end
+
+-- Move a building to a new spot on your base or one of your expansion islands
+R.MoveBuildingRemote.OnServerInvoke = function(player, id, position)
+	local plot = playerPlot[player]
+	local data = playerData[player]
+	local radius = L.MOVABLE[id]
+	if not plot or not data or not radius or typeof(position) ~= "Vector3" then
+		return false, "Can't move that."
+	end
+	if plot.Raider or combatPlot[player] then
+		return false, "You can't move buildings during a raid."
+	end
+	local defaults = { Launch = L.LAUNCH_SPOT, Reactor = L.REACTOR_SPOT, Bank = L.BANK_SPOT, AirDefense = L.AIR_HQ_SPOT, Barracks = L.BARRACKS_SPOT, Depot = L.DEPOT_SPOT }
+	local rel = position - plot.Origin
+	rel = Vector3.new(rel.X, 0, rel.Z)
+	local fits = math.abs(rel.X) <= L.BASE_HALF - radius and math.abs(rel.Z) <= L.BASE_HALF - radius
+	for _, info in ipairs(plot.Expansions or {}) do
+		local flat = Vector3.new(position.X - info.Center.X, 0, position.Z - info.Center.Z)
+		if flat.Magnitude <= Config.ExpansionRadius - radius * 0.8 then
+			fits = true
+		end
+	end
+	if not fits then
+		return false, "Put it on your base or one of your islands."
+	end
+	for other, otherRadius in pairs(L.MOVABLE) do
+		if other ~= id then
+			local otherSpot = defaults[other] + L.off(plot, other)
+			if (rel - otherSpot).Magnitude < radius + otherRadius then
+				return false, "Too close to your " .. (Config.BuildingNames[other] or other) .. "."
+			end
+		end
+	end
+	local offset = rel - defaults[id]
+	data.Layout = data.Layout or {}
+	data.Layout[id] = { X = offset.X, Z = offset.Z }
+	L.relayout(player)
+	return true
+end
+
+local function onPlayerAdded(player)
+	local index = claimPlot(player)
+	if not index then
+		player:Kick("This server is full. Try another one!")
+		return
+	end
+	local data, loaded = loadData(player)
+	if not player.Parent then
+		plotOwners[index] = nil
+		return
+	end
+	if not loaded then
+		noSave[player] = true
+	end
+
+	pendingMessage[player] = applyOfflineEarnings(data)
+	playerData[player] = data
+	local plot = buildPlot(player, index, data)
+	playerPlot[player] = plot
+	L.setupPlot(player, plot, data)
 
 	makeLeaderstats(player)
 	if Config.StudioDemoBots and RunService:IsStudio() then
@@ -4476,11 +4648,11 @@ local function tutorialTarget(player, step)
 	end
 	local origin = plot.Origin
 	if step == 1 then
-		return origin + L.LAUNCH_SPOT + Vector3.new(0, 6, 0)
+		return L.at(plot, "Launch", L.LAUNCH_SPOT) + Vector3.new(0, 6, 0) + (origin - origin)
 	elseif step == 2 then
-		return origin + L.PAD_ANCHORS.Reactor + Vector3.new(0, 4, 0)
+		return L.at(plot, "Reactor", L.PAD_ANCHORS.Reactor) + Vector3.new(0, 4, 0)
 	elseif step == 3 then
-		return origin + L.BANK_COLLECT_SPOT + Vector3.new(0, 4, 0)
+		return L.at(plot, "Reactor", L.BANK_COLLECT_SPOT) + Vector3.new(0, 4, 0)
 	elseif step == 4 then
 		local holder = plot.SkillPrompt and plot.SkillPrompt.Parent
 		if holder and holder:IsA("BasePart") then
@@ -5310,7 +5482,7 @@ task.spawn(function()
 					pad.Light.Color = ready and Color3.fromRGB(80, 255, 90) or Color3.fromRGB(255, 60, 60)
 					-- put the rocket back on its pad once reloaded
 					if t >= plot.NextLaunch then
-						local spot = plot.Origin + L.PAD_SPOTS[i] + Vector3.new(0, 1.5, 0)
+						local spot = L.at(plot, "Launch", L.PAD_SPOTS[i]) + Vector3.new(0, 1.5, 0)
 						local pivot = pad.Rocket:GetPivot()
 						if (pivot.Position - spot).Magnitude > 20 then
 							pad.Rocket:PivotTo(pivot + Vector3.new(0, 30, 0))
@@ -5362,6 +5534,7 @@ if Config.StudioDemoBots and RunService:IsStudio() then
 			data.TurretTypes[data.EquippedTurret] = true
 			data.Upgrades.TroopTurrets = math.random(0, 6)
 			data.Upgrades.Soldiers = math.random(0, 12)
+			data.Upgrades.Expansion = math.random(0, 3)
 			data.Skills.Salvo = math.random(0, 4)
 			local skin = skins[math.random(1, #skins)]
 			data.CountrySkins[skin] = true

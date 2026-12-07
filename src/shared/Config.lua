@@ -7,13 +7,13 @@ Config.SaveKey = "NukeACountry_v1" -- change this to wipe everyone's saves
 Config.MaxPlots = 10 -- set Max Players to 10 in Game Settings to match
 Config.StudioDemoBots = true -- fill empty plots with bot countries when testing in Studio
 Config.PlotSpacing = 440
-Config.RingRadius = 720 -- islands sit in a circle this far from the centre
+Config.RingRadius = 1150 -- islands sit in a circle this far from the centre
 
 Config.StartCash = 0
 Config.StartUranium = 10
 Config.BaseCooldown = 30 -- launching is free but slow; the skill tree speeds it up
 Config.PayoutScale = 8 -- one big payout per launch
-Config.IslandSize = 220 -- your country: base in the middle, city around it
+Config.IslandSize = 320 -- your country: base in the middle, city around it
 Config.OfflineCapHours = 8
 Config.AutoSaveEvery = 60 -- seconds between autosaves
 Config.SessionLockSeconds = 120 -- how long another server's lock is respected
@@ -99,6 +99,7 @@ Config.Countries = {
 ---------------------------------------------------------------------------
 Config.UpgradeOrder = {
 	"CountrySize",
+	"Expansion",
 	"Reactor",
 	"Bank",
 	"AATurrets",
@@ -112,6 +113,7 @@ Config.UpgradeOrder = {
 -- Costs grow ~75% a level (Reactor Lv 40 is ~700B), income grows almost as fast.
 Config.Upgrades = {
 	CountrySize = { Name = "Country Tier", Desc = "Grow your country's city: bigger nuke payouts.", Max = 9, BaseCost = 5000, Growth = 200 },
+	Expansion = { Name = "Island Expansion", Desc = "Buy another island next to yours (+10% cash). Move buildings onto it!", Max = 3, BaseCost = 1e7, Growth = 1000 },
 	Reactor = { Name = "Reactor", Desc = "Makes cash every second. Collect it at the Reactor.", Max = 100, BaseCost = 130, Growth = 1.75, Rebirth = true },
 	Bank = { Name = "Reactor Storage", Desc = "Reactor holds +1 minute of cash before you collect.", Max = 20, BaseCost = 1000, Growth = 3.5 },
 	AATurrets = { Name = "Anti-Air Turret", Desc = "+9% chance to shoot down incoming nukes.", Max = 8, BaseCost = 2000, Growth = 8 },
@@ -126,7 +128,7 @@ Config.Upgrades = {
 
 -- Which building's pads sell which upgrades
 Config.BuildingUpgrades = {
-	Launch = { "CountrySize" },
+	Launch = { "CountrySize", "Expansion" },
 	Reactor = { "Reactor" },
 	Bank = { "Bank" },
 	AirDefense = { "AATurrets", "TurretPower" },
@@ -526,6 +528,7 @@ function Config.DefaultData()
 		JetSkins = { Classic = true },
 		EquippedJet = "Classic",
 		Floors = { Default = true },
+		Layout = {}, -- [building] = { X, Z } offset after moving it
 		EquippedFloor = "Default",
 		EquippedTurret = "Bulwark",
 		Buildings = {}, -- [building id] = { HP, Wrecked } so damage carries over
@@ -620,8 +623,13 @@ function Config.RebirthMultiplier(data)
 	return 1 + Config.RebirthBonus * data.Rebirths
 end
 
+-- Extra islands you bought next to your country
+Config.ExpansionRadius = 60
+Config.ExpansionDistance = 250 -- from your island's centre
+Config.ExpansionBonus = 0.1 -- +10% cash each
+
 function Config.Multiplier(data)
-	return (1 + 0.5 * data.Skills.Yield) * Config.RebirthMultiplier(data)
+	return (1 + 0.5 * data.Skills.Yield) * Config.RebirthMultiplier(data) * (1 + Config.ExpansionBonus * (data.Upgrades.Expansion or 0))
 end
 
 -- Reactor cash per second before multipliers
