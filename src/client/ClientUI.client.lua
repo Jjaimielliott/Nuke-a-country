@@ -25,6 +25,7 @@ R.RocketCamRemote = remote("RocketCam")
 R.LaunchRemote = remote("Launch")
 R.SetTargetRemote = remote("SetTarget")
 R.SetAimRemote = remote("SetAim")
+R.TargetInfoRemote = remote("TargetInfo")
 R.ShootDownRemote = remote("ShootDown")
 R.LockRemote = remote("Lock")
 R.BuyRemote = remote("Buy")
@@ -573,6 +574,44 @@ end
 addSkinRows("Rocket", Config.RocketSkinOrder, Config.RocketSkins, 0)
 addSkinRows("Country", Config.CountrySkinOrder, Config.CountrySkins, 100)
 addSkinRows("Jet", Config.JetSkinOrder, Config.JetSkins, 200)
+
+-- FLOORS: the ground of your island. Uranium or Robux.
+local floorRows = {}
+for i, id in ipairs(Config.FloorOrder) do
+	local floor = Config.Floors[id]
+	local row, title, desc, uraniumButton, robuxButton = makeRow(skinsList, 300 + i, 2)
+	title.Text = floor.Name .. " Floor"
+	title.TextColor3 = Config.Rarities[floor.Rarity] or WHITE
+	if floor.Ground then
+		local swatch = make("Frame", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -270, 0.5, 0), Size = UDim2.fromOffset(40, 40), BackgroundColor3 = floor.Ground }, row)
+		corner(swatch, 8)
+	end
+	robuxButton.BackgroundColor3 = ROBUX
+	floorRows[id] = { Desc = desc, Uranium = uraniumButton, Robux = robuxButton }
+	uraniumButton.Activated:Connect(function()
+		local owned = state.Floors and state.Floors[id]
+		local ok, message
+		if owned then
+			ok, message = R.EquipSkinRemote:InvokeServer("Floor", id)
+		else
+			ok, message = R.BuySkinRemote:InvokeServer("Floor", id)
+		end
+		if ok then
+			toast(owned and (floor.Name .. " floor equipped!") or ("Unlocked the " .. floor.Name .. " floor!"), 2)
+		elseif message then
+			toast(message)
+		end
+	end)
+	robuxButton.Activated:Connect(function()
+		if state.Floors and state.Floors[id] then
+			return
+		end
+		local ok, message = R.BuySkinRemote:InvokeServer("FloorRobux", id)
+		if not ok and message then
+			toast(message)
+		end
+	end)
+end
 
 -- CLAN
 local clanStatus = text({ Position = UDim2.fromOffset(24, 6), Size = UDim2.new(1, -48, 0, 30), Font = Enum.Font.GothamBlack, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = GOLD }, pages.CLAN)
@@ -1174,131 +1213,236 @@ local function doLaunch(kind, id)
 	end
 end
 
-local aimButton -- set in the block below
+local openAimScreen -- set in the block below
 do
--- AIM: look down on the target island and click the exact spot to nuke.
--- Your next launches at that target land there too.
-local aimMarker = make("Part", {
-	Name = "NukeAimMarker",
-	Anchored = true,
-	CanCollide = false,
-	CanQuery = false,
-	CanTouch = false,
-	CastShadow = false,
-	Shape = Enum.PartType.Cylinder,
-	Size = Vector3.new(0.4, 14, 14),
-	Color = RED,
-	Material = Enum.Material.Neon,
-	Transparency = 1,
-}, workspace)
-local aimBanner = text({
-	AnchorPoint = Vector2.new(0.5, 0),
-	Position = UDim2.new(0.5, 0, 0, 150),
-	Size = UDim2.fromOffset(620, 44),
-	BackgroundTransparency = 0.15,
-	BackgroundColor3 = Color3.fromRGB(120, 20, 20),
-	Font = Enum.Font.GothamBlack,
-	TextColor3 = WHITE,
-	Text = "CLICK WHERE TO NUKE  •  Right-click: random spot",
-	Visible = false,
-	ZIndex = 40,
-}, gui)
-corner(aimBanner, 10)
-local aimCancel = button({
-	AnchorPoint = Vector2.new(0.5, 0),
-	Position = UDim2.new(0.5, 0, 0, 202),
-	Size = UDim2.fromOffset(200, 44),
-	BackgroundColor3 = GREY,
-	Text = "RANDOM SPOT",
-	Visible = false,
-	ZIndex = 40,
-}, gui)
-local aiming = nil -- { Kind, Id, Origin, Size }
+-- AIM SCREEN (like Nuke a Planet): after picking a target you look down on their
+-- island, switch targets with < >, and click exactly where the nuke lands.
+-- The yellow ring is your blast radius; labels show their buildings' HP.
+local aimGui = make("ScreenGui", { Name = "AimScreen", ResetOnSpawn = false, Enabled = false, DisplayOrder = 20 }, player:WaitForChild("PlayerGui"))
+local header = make("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 16), Size = UDim2.fromOffset(520, 74), BackgroundColor3 = PANEL, BackgroundTransparency = 0.15 }, aimGui)
+corner(header, 14)
+outline(header, Color3.fromRGB(255, 120, 60), 2)
+local nameLabel = text({ Position = UDim2.fromOffset(70, 6), Size = UDim2.new(1, -140, 0, 36), Font = Enum.Font.GothamBlack, TextColor3 = Color3.fromRGB(255, 140, 70) }, header)
+local subLabel = text({ Position = UDim2.fromOffset(70, 44), Size = UDim2.new(1, -140, 0, 22), Font = Enum.Font.GothamBold, TextColor3 = Color3.fromRGB(200, 200, 210) }, header)
+local prevButton = button({ Position = UDim2.fromOffset(10, 12), Size = UDim2.fromOffset(50, 50), BackgroundColor3 = ROW, TextColor3 = WHITE, Text = "◀" }, header)
+local nextButton = button({ AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 12), Size = UDim2.fromOffset(50, 50), BackgroundColor3 = ROW, TextColor3 = WHITE, Text = "▶" }, header)
+local infoLabel = text({ AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -76), Size = UDim2.fromOffset(640, 26), Font = Enum.Font.GothamBold, TextColor3 = WHITE, TextStrokeTransparency = 0.3 }, aimGui)
+local cancelButton = button({ AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -20), Size = UDim2.fromOffset(180, 48), BackgroundColor3 = GREY, TextColor3 = WHITE, Text = "CANCEL" }, aimGui)
 
-local function endAim()
-	aiming = nil
-	aimBanner.Visible = false
-	aimCancel.Visible = false
-	local camera = workspace.CurrentCamera
-	camera.CameraType = Enum.CameraType.Custom
+local function ringPart(name, color, transparency)
+	return make("Part", {
+		Name = name,
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		CastShadow = false,
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.3, 1, 1),
+		Color = color,
+		Material = Enum.Material.Neon,
+		Transparency = 1,
+	}, workspace)
+end
+local ring = ringPart("AimRing", Color3.fromRGB(255, 215, 60))
+local dot = ringPart("AimDot", Color3.fromRGB(255, 120, 40))
+local labelFolder = make("Folder", { Name = "AimLabels" }, workspace)
+
+local targets = {} -- { Kind, Id, Blocked, Note }
+local index = 1
+local info = nil -- TargetInfo from the server
+local aimAt = nil
+local connection = nil
+
+local function closeAim()
+	aimGui.Enabled = false
+	ring.Transparency = 1
+	dot.Transparency = 1
+	labelFolder:ClearAllChildren()
+	if connection then
+		connection:Disconnect()
+		connection = nil
+	end
+	info = nil
+	workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
 end
 
-local function startAim(kind, id, origin, size)
-	windows.Launch.Visible = false
-	aiming = { Kind = kind, Id = id, Origin = origin, Size = size }
-	aimBanner.Visible = true
-	aimCancel.Visible = true
+local function showTarget()
+	local t = targets[index]
+	if not t then
+		closeAim()
+		return
+	end
+	info = R.TargetInfoRemote:InvokeServer(t.Kind == "Practice" and 0 or t.Id)
+	if not info then
+		toast("That target isn't here any more.")
+		closeAim()
+		return
+	end
+	nameLabel.Text = string.upper(info.Name)
+	subLabel.Text = t.Note or ""
+	subLabel.TextColor3 = t.Blocked and RED or Color3.fromRGB(200, 200, 210)
 	local camera = workspace.CurrentCamera
 	camera.CameraType = Enum.CameraType.Scriptable
-	camera.CFrame = CFrame.lookAt(origin + Vector3.new(0, size * 1.05, size * 0.45), origin)
+	camera.CFrame = CFrame.lookAt(info.Origin + Vector3.new(0, info.Size * 1.1, info.Size * 0.3), info.Origin)
+	local diameter = info.BlastRadius * 2
+	ring.Size = Vector3.new(0.3, diameter, diameter)
+	ring.Transparency = 0.55
+	dot.Size = Vector3.new(0.4, 3, 3)
+	dot.Transparency = 0.1
+	labelFolder:ClearAllChildren()
+	for _, b in ipairs(info.Buildings) do
+		local anchor = make("Part", { Anchored = true, CanCollide = false, CanQuery = false, Transparency = 1, Size = Vector3.one, Position = b.Position }, labelFolder)
+		local gui = make("BillboardGui", { Size = UDim2.fromOffset(150, 34), AlwaysOnTop = true, MaxDistance = 5000 }, anchor)
+		text({
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 0.3,
+			BackgroundColor3 = Color3.fromRGB(20, 20, 26),
+			Font = Enum.Font.GothamBold,
+			TextColor3 = b.Wrecked and RED or WHITE,
+			Text = b.Wrecked and (b.Name .. "  WRECKED") or string.format("%s  %d/%d HP", b.Name, b.HP, b.MaxHP),
+		}, gui)
+	end
 end
 
-local function finishAim(position)
-	local info = aiming
+local function updateReticle()
 	if not info then
 		return
 	end
-	endAim()
-	local userId = info.Kind == "Practice" and 0 or info.Id
+	local camera = workspace.CurrentCamera
+	local mouse = UserInputService:GetMouseLocation()
+	local ray = camera:ViewportPointToRay(mouse.X, mouse.Y)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { player.Character, ring, dot, labelFolder }
+	local result = workspace:Raycast(ray.Origin, ray.Direction * 3000, params)
+	local half = info.Size / 2
+	local spot = nil
+	if result then
+		local offset = result.Position - info.Origin
+		if math.abs(offset.X) <= half and math.abs(offset.Z) <= half then
+			spot = Vector3.new(result.Position.X, info.Origin.Y, result.Position.Z)
+		end
+	end
+	aimAt = spot
+	if not spot then
+		ring.Transparency = 1
+		dot.Transparency = 1
+		infoLabel.Text = "Point at their island"
+		return
+	end
+	local flat = CFrame.new(spot + Vector3.new(0, 0.4, 0)) * CFrame.Angles(0, 0, math.rad(90))
+	ring.CFrame = flat
+	dot.CFrame = flat
+	ring.Transparency = 0.55
+	dot.Transparency = 0.1
+	local nearest, nearestDistance = nil, math.huge
+	for _, b in ipairs(info.Buildings) do
+		local distance = (Vector3.new(b.Position.X, spot.Y, b.Position.Z) - spot).Magnitude
+		if distance < nearestDistance then
+			nearest, nearestDistance = b, distance
+		end
+	end
+	local fromCentre = math.floor((spot - info.Origin).Magnitude)
+	if nearest then
+		local inBlast = nearestDistance <= info.BlastRadius
+		infoLabel.Text = string.format("nearest: %s, %d studs away%s  •  %d studs from centre  •  CLICK TO FIRE", nearest.Name, math.floor(nearestDistance), inBlast and " (IN BLAST)" or "", fromCentre)
+	else
+		infoLabel.Text = string.format("%d studs from centre  •  CLICK TO FIRE", fromCentre)
+	end
+end
+
+local function fireAt(position)
+	local t = targets[index]
+	if not t or not position then
+		return
+	end
+	if t.Blocked then
+		toast(t.Note or "You can't hit them right now.")
+		return
+	end
+	local userId = t.Kind == "Practice" and 0 or t.Id
 	local ok, message = R.SetAimRemote:InvokeServer(userId, position)
 	if not ok then
 		toast(message or "Couldn't aim there.")
 		return
 	end
-	if position then
-		aimMarker.CFrame = CFrame.new(position + Vector3.new(0, 0.3, 0)) * CFrame.Angles(0, 0, math.rad(90))
-		aimMarker.Transparency = 0.35
-		task.delay(6, function()
-			aimMarker.Transparency = 1
-		end)
-	end
-	doLaunch(info.Kind, info.Id)
-end
-
-aimCancel.Activated:Connect(function()
-	finishAim(nil)
-end)
-
-UserInputService.InputBegan:Connect(function(input, processed)
-	if not aiming or processed then
+	local launched, why = R.LaunchAtRemote:InvokeServer(t.Kind, t.Id)
+	if not launched then
+		toast(why or "Couldn't launch.") -- e.g. still reloading: stay on the aim screen
 		return
 	end
-	if input.UserInputType == Enum.UserInputType.MouseButton2 or input.KeyCode == Enum.KeyCode.Escape then
-		finishAim(nil)
-	elseif input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+	closeAim()
+end
+
+openAimScreen = function(kind, id)
+	if not state then
+		return
+	end
+	windows.Launch.Visible = false
+	targets = { { Kind = "Practice", Note = "Safe target in the middle of the ring" } }
+	index = 1
+	for _, target in ipairs(state.Targets or {}) do
+		local blocked = target.Ally or target.Shielded
+		table.insert(targets, {
+			Kind = "Player",
+			Id = target.UserId,
+			Blocked = blocked,
+			Note = target.Ally and "CLANMATE" or (target.Shielded and "SHIELDED" or string.format("%s  •  Tier %d  •  AA %d%%", target.Country, target.Tier, math.floor(target.Intercept * 100))),
+		})
+		if kind == "Player" and target.UserId == id then
+			index = #targets
+		end
+	end
+	aimGui.Enabled = true
+	showTarget()
+	if connection then
+		connection:Disconnect()
+	end
+	connection = RunService.RenderStepped:Connect(updateReticle)
+end
+
+prevButton.Activated:Connect(function()
+	index = (index - 2) % #targets + 1
+	showTarget()
+end)
+nextButton.Activated:Connect(function()
+	index = index % #targets + 1
+	showTarget()
+end)
+cancelButton.Activated:Connect(closeAim)
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if not aimGui.Enabled or processed then
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.Escape or input.UserInputType == Enum.UserInputType.MouseButton2 then
+		closeAim()
+	elseif input.KeyCode == Enum.KeyCode.Left or input.KeyCode == Enum.KeyCode.A then
+		index = (index - 2) % #targets + 1
+		showTarget()
+	elseif input.KeyCode == Enum.KeyCode.Right or input.KeyCode == Enum.KeyCode.D then
+		index = index % #targets + 1
+		showTarget()
+	elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
+		updateReticle()
+		fireAt(aimAt)
+	elseif input.UserInputType == Enum.UserInputType.Touch then
+		-- phones: tap the island to fire there
 		local camera = workspace.CurrentCamera
 		local ray = camera:ViewportPointToRay(input.Position.X, input.Position.Y)
 		local params = RaycastParams.new()
 		params.FilterType = Enum.RaycastFilterType.Exclude
-		params.FilterDescendantsInstances = { player.Character, aimMarker }
-		local result = workspace:Raycast(ray.Origin, ray.Direction * 2000, params)
+		params.FilterDescendantsInstances = { player.Character, ring, dot, labelFolder }
+		local result = info and workspace:Raycast(ray.Origin, ray.Direction * 3000, params)
 		if result then
-			local offset = result.Position - aiming.Origin
-			local half = aiming.Size / 2
-			if math.abs(offset.X) <= half and math.abs(offset.Z) <= half then
-				finishAim(Vector3.new(result.Position.X, aiming.Origin.Y, result.Position.Z))
-				return
+			local offset = result.Position - info.Origin
+			if math.abs(offset.X) <= info.Size / 2 and math.abs(offset.Z) <= info.Size / 2 then
+				fireAt(Vector3.new(result.Position.X, info.Origin.Y, result.Position.Z))
 			end
 		end
-		toast("Click on their island!")
 	end
 end)
-
--- adds a third button to a launch-menu row
-aimButton = function(row, kind, id, origin, size, blocked)
-	local b = button({
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -10 - 2 * 128, 0.5, 0),
-		Size = UDim2.fromOffset(100, 50),
-		BackgroundColor3 = blocked and GREY or Color3.fromRGB(255, 200, 60),
-		Text = "🎯 AIM",
-	}, row)
-	b.Activated:Connect(function()
-		if not blocked and origin then
-			startAim(kind, id, origin, size)
-		end
-	end)
-end
 end
 
 local function openLaunchMenu()
@@ -1324,10 +1468,7 @@ local function openLaunchMenu()
 	for _, target in ipairs(state.Targets or {}) do
 		order += 1
 		local blocked = target.Ally or target.Shielded
-		local targetRow, title, desc, fireButton, rideButtonRow = makeRow(launchList, order, 2)
-		aimButton(targetRow, "Player", target.UserId, target.Origin, target.IslandSize or Config.IslandSize, blocked)
-		title.Size = UDim2.new(1, -390, 0, 28)
-		desc.Size = UDim2.new(1, -390, 0, 26)
+		local _, title, desc, fireButton, rideButtonRow = makeRow(launchList, order, 2)
 		title.Text = target.Name
 		desc.Text = target.Ally and "Clanmate" or (target.Shielded and "Shielded" or string.format("%s  •  Tier %d  •  AA %d%%", target.Country, target.Tier, math.floor(target.Intercept * 100)))
 		fireButton.Text = "LAUNCH"
@@ -1337,7 +1478,7 @@ local function openLaunchMenu()
 		rideButtonRow.BackgroundColor3 = blocked and GREY or Color3.fromRGB(230, 120, 40)
 		rideButtonRow.TextColor3 = WHITE
 		fireButton.Activated:Connect(function()
-			doLaunch("Player", target.UserId)
+			openAimScreen("Player", target.UserId) -- pick the spot, then it fires
 		end)
 		rideButtonRow.Activated:Connect(function()
 			windows.Launch.Visible = false
@@ -1347,16 +1488,13 @@ local function openLaunchMenu()
 		end)
 	end
 	order += 1
-	local practiceRow, title, desc, practiceButton = makeRow(launchList, order, 1)
-	aimButton(practiceRow, "Practice", nil, state.PracticeOrigin, state.PracticeSize or 160, false)
-	title.Size = UDim2.new(1, -390, 0, 28)
-	desc.Size = UDim2.new(1, -390, 0, 26)
+	local _, title, desc, practiceButton = makeRow(launchList, order, 1)
 	title.Text = "Practice Island"
 	desc.Text = "Safe target in the middle of the ring"
 	practiceButton.Text = "LAUNCH"
 	practiceButton.BackgroundColor3 = GREEN
 	practiceButton.Activated:Connect(function()
-		doLaunch("Practice")
+		openAimScreen("Practice")
 	end)
 	openWindow("Launch")
 end
@@ -1547,6 +1685,24 @@ local function refresh()
 		title.Text = string.format("%s %s  (x%d)", spec.Icon, spec.Name, state.Specials[id] or 0)
 	end
 
+	for id, row in pairs(floorRows) do
+		local floor = Config.Floors[id]
+		local owned = state.Floors and state.Floors[id]
+		local equipped = (state.EquippedFloor or "Default") == id
+		row.Desc.Text = floor.Rarity .. (owned and "  •  owned" or "")
+		row.Robux.Visible = not owned and floor.RobuxTier ~= nil
+		row.Robux.Text = floor.RobuxTier and ("R$ " .. Config.Products["Floor" .. floor.RobuxTier].Price) or ""
+		if equipped then
+			row.Uranium.Text = "EQUIPPED"
+			row.Uranium.BackgroundColor3 = GREY
+		elseif owned then
+			row.Uranium.Text = "EQUIP"
+			row.Uranium.BackgroundColor3 = GREEN
+		else
+			row.Uranium.Text = URANIUM .. " " .. Config.Format(floor.Uranium)
+			row.Uranium.BackgroundColor3 = (state.Uranium or 0) >= floor.Uranium and LIME or GREY
+		end
+	end
 	for _, row in pairs(skinRows) do
 		local owned = row.Kind == "Rocket" and state.RocketSkins[row.Id] or (row.Kind == "Country" and state.CountrySkins[row.Id]) or (row.Kind == "Jet" and state.JetSkins and state.JetSkins[row.Id])
 		local equipped = (row.Kind == "Rocket" and state.EquippedRocket or (row.Kind == "Jet" and state.EquippedJet or state.EquippedCountry)) == row.Id
@@ -1627,7 +1783,7 @@ RunService.RenderStepped:Connect(function(dt)
 		return
 	end
 	local t = workspace:GetServerTimeNow()
-	uraniumLabel.Text = (state.Rebirths or 0) > 0 and string.format("★ R%d", state.Rebirths) or ""
+	uraniumLabel.Text = URANIUM .. " " .. Config.Format(state.Uranium or 0) .. ((state.Rebirths or 0) > 0 and string.format("  ★R%d", state.Rebirths) or "")
 
 	local shieldLeft = state.ShieldUntil - t
 	defenseLabel.Text = string.format(

@@ -172,7 +172,7 @@ Config.Airship = {
 	BombEvery = 3,
 	BombDamage = 10, -- to a building
 	RewardPayouts = 10, -- cash per ship = this many of your nuke payouts
-	RewardUranium = 0, -- uranium is gone; ships pay cash
+	RewardUranium = 120, -- uranium is only for cosmetics now (floors)
 	XP = 50, -- per ship
 	NukeDamage = 150, -- per nuke that hits a ship (x warhead yield)
 }
@@ -349,6 +349,10 @@ Config.Products = {
 	Upgrade6 = { Id = 0, Name = "Upgrade (Tier 6)", Price = 199, UpgradeTier = 6 },
 	Upgrade7 = { Id = 0, Name = "Upgrade (Tier 7)", Price = 299, UpgradeTier = 7 },
 	Upgrade8 = { Id = 0, Name = "Upgrade (Tier 8)", Price = 499, UpgradeTier = 8 },
+	-- Floor skins bought with Robux: one product per price tier
+	Floor1 = { Id = 0, Name = "Floor (Tier 1)", Price = 49, FloorTier = 1 },
+	Floor2 = { Id = 0, Name = "Floor (Tier 2)", Price = 99, FloorTier = 2 },
+	Floor3 = { Id = 0, Name = "Floor (Tier 3)", Price = 199, FloorTier = 3 },
 }
 Config.UpgradeTierCount = 8
 
@@ -391,6 +395,41 @@ Config.RocketSkins = {
 	CrimsonSwarm = { Name = "Crimson Swarm", Rarity = "Mythic", Shape = "Swarm", Body = Color3.fromRGB(30, 28, 30), Trail = Color3.fromRGB(230, 30, 40), Blast = Color3.fromRGB(255, 50, 50), Cloud = Color3.fromRGB(80, 20, 25) },
 	Wyrmfire = { Name = "Wyrmfire", Rarity = "Mythic", Shape = "Wyrm", Body = Color3.fromRGB(235, 230, 220), Trail = Color3.fromRGB(190, 120, 60), Blast = Color3.fromRGB(255, 160, 60), Cloud = Color3.fromRGB(140, 110, 80) },
 }
+
+---------------------------------------------------------------------------
+-- Floor skins: the ground of your whole island. Bought with uranium
+-- (from airships, quests, daily rewards and nuking players) or Robux.
+-- "Default" uses your country skin's ground.
+---------------------------------------------------------------------------
+Config.NukeHitUranium = 5 -- uranium for every nuke that lands on another player
+Config.FloorOrder = { "Default", "Grass", "Concrete", "Desert", "Asphalt", "Snow", "Brick", "Cobblestone", "WoodDeck", "Salt", "Marble", "Glacier", "MetalPlate", "LavaRock" }
+Config.Floors = {
+	Default = { Name = "Country Default", Rarity = "Common", Uranium = 0 },
+	Grass = { Name = "Grass", Rarity = "Common", Ground = Color3.fromRGB(100, 165, 75), Material = Enum.Material.Grass, Uranium = 300, RobuxTier = 1 },
+	Concrete = { Name = "Concrete", Rarity = "Common", Ground = Color3.fromRGB(165, 165, 160), Material = Enum.Material.Concrete, Uranium = 500, RobuxTier = 1 },
+	Desert = { Name = "Desert Sand", Rarity = "Common", Ground = Color3.fromRGB(225, 195, 135), Material = Enum.Material.Sand, Uranium = 500, RobuxTier = 1 },
+	Asphalt = { Name = "Asphalt", Rarity = "Rare", Ground = Color3.fromRGB(55, 57, 62), Material = Enum.Material.Asphalt, Uranium = 800, RobuxTier = 1 },
+	Snow = { Name = "Snow", Rarity = "Rare", Ground = Color3.fromRGB(240, 246, 255), Material = Enum.Material.Snow, Uranium = 800, RobuxTier = 1 },
+	Brick = { Name = "Brick Plaza", Rarity = "Rare", Ground = Color3.fromRGB(160, 80, 60), Material = Enum.Material.Brick, Uranium = 1200, RobuxTier = 2 },
+	Cobblestone = { Name = "Cobblestone", Rarity = "Rare", Ground = Color3.fromRGB(130, 125, 118), Material = Enum.Material.Cobblestone, Uranium = 1200, RobuxTier = 2 },
+	WoodDeck = { Name = "Wood Deck", Rarity = "Rare", Ground = Color3.fromRGB(150, 105, 65), Material = Enum.Material.WoodPlanks, Uranium = 1500, RobuxTier = 2 },
+	Salt = { Name = "Salt Flats", Rarity = "Epic", Ground = Color3.fromRGB(235, 230, 225), Material = Enum.Material.Salt, Uranium = 2000, RobuxTier = 2 },
+	Marble = { Name = "Marble", Rarity = "Epic", Ground = Color3.fromRGB(225, 222, 215), Material = Enum.Material.Marble, Uranium = 2500, RobuxTier = 2 },
+	Glacier = { Name = "Glacier", Rarity = "Epic", Ground = Color3.fromRGB(150, 205, 240), Material = Enum.Material.Glacier, Uranium = 3500, RobuxTier = 3 },
+	MetalPlate = { Name = "Metal Plate", Rarity = "Legendary", Ground = Color3.fromRGB(110, 115, 125), Material = Enum.Material.DiamondPlate, Uranium = 5000, RobuxTier = 3 },
+	LavaRock = { Name = "Lava Rock", Rarity = "Legendary", Ground = Color3.fromRGB(70, 45, 40), Material = Enum.Material.CrackedLava, Uranium = 8000, RobuxTier = 3 },
+}
+
+-- Raids: when you land, the boat fights their anti-troop turrets and soldiers.
+-- Stronger boat = it wrecks their turrets and you land at full health.
+-- Stronger defences = turrets survive and you land hurt.
+Config.RaidSpawnProtection = 4 -- seconds the turrets can't hit you after landing
+function Config.BoatPower(data)
+	return 10 + 2 * data.Upgrades.Boat
+end
+function Config.TroopDefensePower(data)
+	return 20 * data.Upgrades.TroopTurrets + 3 * data.Upgrades.Soldiers
+end
 
 Config.CountrySkinOrder = { "Grassland", "Desert", "Arctic", "Volcano", "NeonCity" }
 Config.CountrySkins = {
@@ -486,6 +525,8 @@ function Config.DefaultData()
 		TurretTypes = { Bulwark = true },
 		JetSkins = { Classic = true },
 		EquippedJet = "Classic",
+		Floors = { Default = true },
+		EquippedFloor = "Default",
 		EquippedTurret = "Bulwark",
 		Buildings = {}, -- [building id] = { HP, Wrecked } so damage carries over
 		Session = nil, -- { Job, Time } server lock so two servers never overwrite each other
@@ -679,11 +720,11 @@ Config.DailyCooldown = 20 * 3600 -- can claim again after 20h
 Config.DailyStreakBreak = 48 * 3600 -- streak resets if you miss more than 48h
 Config.DailyRewards = {
 	{ Payouts = 10, Text = "Cash" },
-	{ Payouts = 15, Text = "Cash" },
+	{ Uranium = 250, Text = "Uranium" },
 	{ Payouts = 25, Text = "Cash" },
 	{ Spins = 1, Text = "1 Spin" },
-	{ Payouts = 50, Text = "Big Cash" },
-	{ Payouts = 80, Spins = 1, Text = "Cash + Spin" },
+	{ Payouts = 50, Uranium = 500, Text = "Cash + Uranium" },
+	{ Uranium = 1500, Text = "Big Uranium" },
 	{ Payouts = 150, Spins = 2, Text = "JACKPOT" },
 }
 
@@ -702,7 +743,7 @@ Config.Quests = {
 }
 Config.QuestOrder = { "Nukes", "PlayerHits", "Ships", "Collect", "Upgrades", "Skills", "Plunder" }
 Config.QuestRewardPayouts = { 8, 20, 45 } -- by difficulty
-Config.QuestRewardUranium = { 0, 0, 0 } -- uranium is gone
+Config.QuestRewardUranium = { 100, 250, 600 }
 
 ---------------------------------------------------------------------------
 -- Tutorial for new players
@@ -727,7 +768,7 @@ Config.War = {
 	PayoutMultiplier = 2, -- nukes on your war enemy pay double
 	Score = { NukeHit = 1, Wreck = 3, Plunder = 2, ShootDown = 1 },
 	PrizePayouts = 60, -- winner's prize in nuke payouts
-	PrizeUranium = 0,
+	PrizeUranium = 800,
 	LoserPayouts = 10, -- consolation for taking part
 }
 

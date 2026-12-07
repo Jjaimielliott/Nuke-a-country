@@ -46,6 +46,7 @@ R.FireRemote = newRemote("RemoteEvent", "Fire")
 R.HitMarker = newRemote("RemoteEvent", "HitMarker")
 R.SetTargetRemote = newRemote("RemoteFunction", "SetTarget")
 R.SetAimRemote = newRemote("RemoteFunction", "SetAim")
+R.TargetInfoRemote = newRemote("RemoteFunction", "TargetInfo")
 R.ShootDownRemote = newRemote("RemoteFunction", "ShootDown")
 R.LockRemote = newRemote("RemoteFunction", "Lock")
 R.BuyRemote = newRemote("RemoteFunction", "Buy")
@@ -611,6 +612,8 @@ local function buildState(player)
 		TurretTypes = data.TurretTypes,
 		JetSkins = data.JetSkins,
 		EquippedJet = data.EquippedJet,
+		Floors = data.Floors,
+		EquippedFloor = data.EquippedFloor,
 		EquippedTurret = data.EquippedTurret,
 	}
 	if extraState then
@@ -1437,6 +1440,12 @@ end
 
 local function buildCountry(plot, data)
 	local skin = Config.CountrySkins[data.EquippedCountry] or Config.CountrySkins.Grassland
+	local floor = Config.Floors[data.EquippedFloor or "Default"]
+	if floor and floor.Ground then
+		skin = table.clone(skin)
+		skin.Ground = floor.Ground
+		skin.Material = floor.Material
+	end
 	buildCity(plot, data.Upgrades.CountrySize, skin, false)
 end
 
@@ -2130,6 +2139,10 @@ local function hitCountry(attacker, targetPlot, position, amount, skin, building
 		end
 		progressQuest(attacker, "PlayerHits")
 		warScore(attacker, victim, Config.War.Score.NukeHit)
+		local attackerData = playerData[attacker]
+		if attackerData then
+			attackerData.Uranium += Config.NukeHitUranium
+		end
 		lastAttacker[victim] = attacker
 		fire(R.NukedByRemote, victim, displayName(attacker))
 		refresh(victim)
@@ -2604,6 +2617,38 @@ local function beginRaid(attacker, victim, landing)
 	end
 	local spawnAt = landing and (landing + Vector3.new(0, 5, 0)) or (victimPlot.Origin + L.RAIDER_SPAWN)
 	attacker.Character:PivotTo(CFrame.lookAt(spawnAt, victimPlot.Origin + Vector3.new(0, 5, 0)))
+
+	-- Landing: a few seconds of protection, and the boat fights their anti-troop defences.
+	-- Stronger boat: it wrecks their turrets and you land at full health.
+	-- Stronger defences: the turrets survive and you land hurt.
+	victimPlot.RaidProtectUntil = now() + Config.RaidSpawnProtection
+	local shield = make("ForceField", { Visible = true }, attacker.Character)
+	Debris:AddItem(shield, Config.RaidSpawnProtection)
+	local victimData = playerData[victim]
+	local boatPower = Config.BoatPower(attackerData)
+	local defense = victimData and Config.TroopDefensePower(victimData) or 0
+	local _, raiderHumanoid = aliveRoot(attacker)
+	if defense > 0 and raiderHumanoid then
+		if boatPower >= defense then
+			for _, turret in ipairs(victimPlot.TroopTurrets) do
+				if turret.Health > 0 and turret.Root.Parent then
+					tracer(spawnAt, turret.Root.Position, Color3.fromRGB(255, 200, 90))
+					smallBlast(turret.Root.Position, 10, Color3.fromRGB(255, 150, 60))
+					damageDefense(turret, turret.Health + 1)
+				end
+			end
+			raiderHumanoid.Health = raiderHumanoid.MaxHealth
+			fire(R.Notify, attacker, string.format("Your warship (power %d) wrecked their turrets (power %d)! Full health.", boatPower, defense))
+		else
+			for _, turret in ipairs(victimPlot.TroopTurrets) do
+				if turret.Health > 0 and turret.Root.Parent then
+					tracer(turret.Root.Position, spawnAt, Color3.fromRGB(255, 110, 80))
+				end
+			end
+			raiderHumanoid.Health = raiderHumanoid.MaxHealth * math.max(0.15, boatPower / defense)
+			fire(R.Notify, attacker, string.format("Their turrets (power %d) out-gunned your boat (power %d)! You landed hurt. Upgrade your Raid Boat.", defense, boatPower))
+		end
+	end
 	fire(R.Notify, victim, "⚠ " .. displayName(attacker) .. " landed on your base! Defend it!")
 	fire(R.Notify, attacker, "Landed! PLUNDER the Bank, Reactor and Launch Control (hold E). Return Home when done.")
 	refresh(attacker)
@@ -2733,6 +2778,9 @@ end
 local function defenderShoot(record, plot, root, humanoid, range, damage, interval)
 	if record.Health <= 0 or not record.Root.Parent or os.clock() < record.NextShot then
 		return
+	end
+	if plot.RaidProtectUntil and now() < plot.RaidProtectUntil then
+		return -- the raider just landed: a few seconds of protection
 	end
 	local from = record.Root.Position
 	if (root.Position - from).Magnitude > range then
@@ -3354,6 +3402,9 @@ local function equipSkin(player, kind, id)
 		buildCountry(plot, data)
 	elseif kind == "Jet" and data.JetSkins[id] and Config.JetSkins[id] then
 		data.EquippedJet = id
+	elseif kind == "Floor" and data.Floors[id] and Config.Floors[id] then
+		data.EquippedFloor = id
+		buildCountry(plot, data)
 	else
 		return false, "You don't own that skin yet."
 	end
@@ -3365,6 +3416,31 @@ local function buySkin(player, kind, id)
 	local data = playerData[player]
 	if not data or type(id) ~= "string" then
 		return false, "Still loading..."
+	end
+	if kind == "Floor" or kind == "FloorRobux" then
+		local floor = Config.Floors[id]
+		if not floor then
+			return false, "Unknown floor."
+		end
+		if data.Floors[id] then
+			return false, "You already own it."
+		end
+		if kind == "FloorRobux" then
+			local product = Config.Products["Floor" .. tostring(floor.RobuxTier or 1)]
+			if not product or product.Id == 0 then
+				return false, "Robux floors aren't set up yet. Use uranium!"
+			end
+			pendingRobux[player] = { Kind = "Floor", Id = id }
+			MarketplaceService:PromptProductPurchase(player, product.Id)
+			return true, "prompted"
+		end
+		if data.Uranium < floor.Uranium then
+			return false, "Not enough uranium. Shoot down airships and do quests!"
+		end
+		data.Uranium -= floor.Uranium
+		data.Floors[id] = true
+		equipSkin(player, "Floor", id)
+		return true
 	end
 	local skin = kind == "Rocket" and Config.RocketSkins[id] or (kind == "Country" and Config.CountrySkins[id]) or (kind == "Jet" and Config.JetSkins[id]) or nil
 	local owned = kind == "Rocket" and data.RocketSkins or (kind == "Jet" and data.JetSkins or data.CountrySkins)
@@ -3614,6 +3690,10 @@ local function loadData(player)
 		end
 		if not data.CountrySkins[data.EquippedCountry] then
 			data.EquippedCountry = "Grassland"
+		end
+		mergeFlags(data.Floors, saved.Floors, Config.Floors)
+		if not data.Floors[data.EquippedFloor] then
+			data.EquippedFloor = "Default"
 		end
 	end
 	return data, true
@@ -3893,6 +3973,18 @@ MarketplaceService.ProcessReceipt = function(receipt)
 	if product.Spins then
 		data.Spins += product.Spins
 	end
+	if product.FloorTier then
+		local pending = pendingRobux[player]
+		local floor = pending and pending.Kind == "Floor" and Config.Floors[pending.Id]
+		if floor and not data.Floors[pending.Id] then
+			pendingRobux[player] = nil
+			data.Floors[pending.Id] = true
+			equipSkin(player, "Floor", pending.Id)
+			fire(R.Notify, player, "Unlocked the " .. floor.Name .. " floor!")
+		else
+			data.Uranium += 1000 * product.FloorTier -- nothing to unlock: refund as uranium
+		end
+	end
 	if product.UpgradeTier then
 		if not applyRobuxUpgrade(player) then
 			-- nothing valid to upgrade any more: refund as gems so nobody loses out
@@ -3974,6 +4066,45 @@ R.SetAimRemote.OnServerInvoke = function(player, userId, position)
 	plot.LastTarget = userId == 0 and { Kind = "Practice" } or { Kind = "Player", UserId = userId }
 	refresh(player)
 	return true
+end
+
+-- Everything the aim screen shows about a target island: where it is, its
+-- buildings with HP (for the labels and "nearest building"), your blast radius.
+R.TargetInfoRemote.OnServerInvoke = function(player, userId)
+	local data = playerData[player]
+	if not data then
+		return nil
+	end
+	local targetPlot, name
+	if userId == 0 or userId == nil then
+		targetPlot, name = practicePlot, "Practice Island"
+	elseif type(userId) == "number" then
+		local target = getPlayerById(userId)
+		targetPlot = target and playerPlot[target]
+		name = target and displayName(target)
+	end
+	if not targetPlot then
+		return nil
+	end
+	local buildings = {}
+	for id, building in pairs(targetPlot.B or {}) do
+		if building.Anchor then
+			table.insert(buildings, {
+				Name = Config.BuildingNames[id] or id,
+				Position = building.Anchor.Position,
+				HP = building.HP or Config.BuildingHP,
+				MaxHP = Config.BuildingHP,
+				Wrecked = building.Wrecked == true,
+			})
+		end
+	end
+	return {
+		Name = name,
+		Origin = targetPlot.Origin,
+		Size = targetPlot.IslandSize or Config.IslandSize,
+		BlastRadius = Config.BlastRadius(data),
+		Buildings = buildings,
+	}
 end
 
 R.LaunchRemote.OnServerEvent:Connect(function(player)
@@ -4969,11 +5100,13 @@ local function destroyShip(ship)
 		if data and player.Parent and total > 0 then
 			local share = amount / total
 			local cash = math.max(1, math.floor(payoutFor(player) * Config.Airship.RewardPayouts * math.min(1, share * 2)))
+			local uranium = math.max(20, math.floor(Config.Airship.RewardUranium * math.min(1, share * 2)))
 			data.Cash += cash
+			data.Uranium += uranium
 			data.ShipsDowned += 1
 			progressQuest(player, "Ships")
 			addXP(player, math.floor(Config.Airship.XP * math.min(1, share * 2)))
-			fire(R.Notify, player, string.format("Airship down! +$%s.", Config.Format(cash)))
+			fire(R.Notify, player, string.format("Airship down! +$%s, +%s uranium.", Config.Format(cash), Config.Format(uranium)))
 			refresh(player)
 		end
 	end
