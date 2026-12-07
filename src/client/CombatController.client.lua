@@ -41,7 +41,6 @@ StateUpdate.OnClientEvent:Connect(function(state)
 end)
 
 local player = Players.LocalPlayer
-player.DevEnableMouseLock = false -- Shift is sprint (RIVALS-style), not shift-lock
 
 local combat = nil -- "Raid", "Defend" or nil
 local firing = false
