@@ -41,13 +41,13 @@ Config.ShootDownWindow = 0.7 -- share of the flight you can still shoot it down 
 
 -- Raids on foot (by boat)
 Config.RaidDuration = 75
-Config.RaidTimePerBoatLevel = 4
+Config.RaidTimePerBoatLevel = 1
 Config.RaidCooldown = 120
 Config.RaidHoldTime = 4
 Config.GroundRaidSteal = 0.10
 Config.GroundRaidBonus = 5
 Config.BoatSpeed = 140 -- studs per second at level 0
-Config.BoatSpeedPerLevel = 0.15
+Config.BoatSpeedPerLevel = 0.04
 
 -- Combat
 Config.GunFireRate = 0.11
@@ -99,6 +99,7 @@ Config.UpgradeOrder = {
 	"Reactor",
 	"Bank",
 	"AATurrets",
+	"TurretPower",
 	"TroopTurrets",
 	"Soldiers",
 	"Boat",
@@ -111,9 +112,10 @@ Config.Upgrades = {
 	Reactor = { Name = "Reactor", Desc = "Makes cash every second. Collect it at the Reactor.", Max = 100, BaseCost = 300, Growth = 1.15 },
 	Bank = { Name = "Reactor Storage", Desc = "Reactor holds +1 minute of cash before you collect.", Max = 20, BaseCost = 400, Growth = 1.6 },
 	AATurrets = { Name = "Anti-Air Turret", Desc = "+9% chance to shoot down incoming nukes.", Max = 8, BaseCost = 1000, Growth = 2 },
+	TurretPower = { Name = "Turret Power", Desc = "+1% shoot-down chance. New turret design every 10 levels.", Max = 50, BaseCost = 1500, Growth = 1.28 },
 	TroopTurrets = { Name = "Anti-Troop Turret", Desc = "Gun turret that shoots raiders.", Max = 6, BaseCost = 1500, Growth = 2.1 },
 	Soldiers = { Name = "Soldier Squad", Desc = "Soldiers guard your vault from raiders.", Max = 12, BaseCost = 700, Growth = 1.8 },
-	Boat = { Name = "Raid Boat", Desc = "Faster boat and +4s raid time.", Max = 10, BaseCost = 2000, Growth = 2.2 },
+	Boat = { Name = "Raid Boat", Desc = "Faster boat, +1s raid time. New ship every 10 levels.", Max = 50, BaseCost = 2000, Growth = 1.32 },
 }
 
 -- Which building's pads sell which upgrades
@@ -122,7 +124,7 @@ Config.BuildingUpgrades = {
 	Mine = { "Drills", "DrillSpeed" },
 	Reactor = { "Reactor" },
 	Bank = { "Bank" },
-	AirDefense = { "AATurrets" },
+	AirDefense = { "AATurrets", "TurretPower" },
 	Barracks = { "Soldiers", "TroopTurrets" },
 	Dock = { "Boat" },
 }
@@ -355,6 +357,8 @@ function Config.DefaultData()
 		Tutorial = 1, -- current tutorial step (99 = finished)
 		WarWins = 0,
 		ShipsDowned = 0,
+		TurretTypes = { Bulwark = true },
+		EquippedTurret = "Bulwark",
 		Buildings = {}, -- [building id] = { HP, Wrecked } so damage carries over
 		Session = nil, -- { Job, Time } server lock so two servers never overwrite each other
 	}
@@ -478,7 +482,16 @@ function Config.MaxAATurrets(rank)
 end
 
 function Config.InterceptChance(data)
-	return math.min(0.09 * data.Upgrades.AATurrets, 0.85)
+	if data.Upgrades.AATurrets <= 0 then
+		return 0
+	end
+	local turret = Config.TurretTypes[data.EquippedTurret] or Config.TurretTypes.Bulwark
+	return math.min(0.09 * data.Upgrades.AATurrets + 0.01 * (data.Upgrades.TurretPower or 0) + turret.Intercept, 0.9)
+end
+
+-- Which model design to show: a new one every `perTier` levels, up to `maxTier`
+function Config.ModelTier(level, perTier, maxTier)
+	return math.clamp(math.floor(level / perTier) + 1, 1, maxTier)
 end
 
 function Config.RaidDurationFor(data)
@@ -573,5 +586,42 @@ Config.War = {
 Config.LeaderboardKey = "NukeACountry_LB_v1"
 Config.LeaderboardRefresh = 120 -- seconds
 Config.LeaderboardSize = 10
+
+---------------------------------------------------------------------------
+-- Anti-air turret types (bought with cash in Shop > TURRETS, one equipped
+-- for all your turrets). Models: <Id>_T<tier>_<Base|BaseTrim|Head|HeadTrim|Gun|Glow>
+-- Tier = Turret Power level / 10 (5 designs per type).
+---------------------------------------------------------------------------
+Config.TurretTierLevels = 10
+Config.TurretMaxTier = 5
+Config.TurretTypeOrder = { "Bulwark", "Ripper", "Hailstorm", "Warden", "Plasma", "Flak", "Railgun" }
+Config.TurretTypes = {
+	Bulwark = { Name = "Bulwark Twin Cannon", Desc = "Armoured dome with twin cannons. Reliable starter.", Price = 0, Intercept = 0, Armor = Color3.fromRGB(85, 102, 62), Glow = Color3.fromRGB(255, 170, 60), Tracer = Color3.fromRGB(255, 235, 120) },
+	Ripper = { Name = "Ripper Tripod Gun", Desc = "Fast-firing heavy gun on a tripod.", Price = 25000, Intercept = 0.03, Armor = Color3.fromRGB(70, 88, 56), Glow = Color3.fromRGB(255, 120, 40), Tracer = Color3.fromRGB(255, 200, 80) },
+	Hailstorm = { Name = "Hailstorm Missile Pod", Desc = "Fires a swarm of seeker missiles.", Price = 60000, Intercept = 0.06, Armor = Color3.fromRGB(110, 115, 100), Glow = Color3.fromRGB(255, 60, 50), Tracer = Color3.fromRGB(255, 120, 90) },
+	Warden = { Name = "Warden Walker Gatling", Desc = "Four-legged gatling with burning vents.", Price = 150000, Intercept = 0.08, Armor = Color3.fromRGB(78, 96, 58), Glow = Color3.fromRGB(255, 120, 20), Tracer = Color3.fromRGB(255, 150, 40) },
+	Plasma = { Name = "Plasma Lance", Desc = "Alien tech. Melts warheads mid-air.", Price = 400000, Intercept = 0.1, Armor = Color3.fromRGB(95, 55, 120), Glow = Color3.fromRGB(230, 90, 255), Tracer = Color3.fromRGB(220, 110, 255) },
+	Flak = { Name = "Skyshredder Flak", Desc = "Huge multi-barrel flak battery.", Price = 1000000, Intercept = 0.12, Armor = Color3.fromRGB(120, 124, 128), Glow = Color3.fromRGB(255, 200, 60), Tracer = Color3.fromRGB(255, 230, 140) },
+	Railgun = { Name = "Railgun", Desc = "Magnetic rail. One shot, one kill.", Price = 3000000, Intercept = 0.15, Armor = Color3.fromRGB(60, 64, 72), Glow = Color3.fromRGB(80, 220, 255), Tracer = Color3.fromRGB(120, 235, 255) },
+}
+-- Accent ("Trim") colour for each tier, so upgrades read at a glance
+Config.TierTrim = {
+	Color3.fromRGB(70, 80, 60),
+	Color3.fromRGB(190, 160, 100),
+	Color3.fromRGB(120, 150, 190),
+	Color3.fromRGB(170, 40, 40),
+	Color3.fromRGB(240, 190, 50),
+}
+
+-- Reactor: 10 designs (new one every 10 levels). Boat: 5 designs (every 10 levels).
+Config.ReactorTierLevels = 10
+Config.ReactorMaxTier = 10
+Config.ReactorGlow = {
+	Color3.fromRGB(80, 200, 255), Color3.fromRGB(80, 200, 255), Color3.fromRGB(80, 255, 160), Color3.fromRGB(80, 255, 160),
+	Color3.fromRGB(120, 255, 80), Color3.fromRGB(255, 220, 60), Color3.fromRGB(255, 140, 40), Color3.fromRGB(255, 70, 70),
+	Color3.fromRGB(200, 80, 255), Color3.fromRGB(255, 255, 255),
+}
+Config.BoatTierLevels = 10
+Config.BoatMaxTier = 5
 
 return Config

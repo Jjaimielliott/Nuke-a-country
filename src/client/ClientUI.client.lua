@@ -45,6 +45,7 @@ R.OpenPickerRemote = remote("OpenPicker")
 R.RobuxUpgradeRemote = remote("RobuxUpgrade")
 R.LaunchAtRemote = remote("LaunchAt")
 R.WeaponRemote = remote("Weapon")
+R.TurretTypeRemote = remote("TurretType")
 
 local player = Players.LocalPlayer
 local state = nil
@@ -312,8 +313,8 @@ outline(raidButton, PANEL, 2)
 -- Side buttons
 ---------------------------------------------------------------------------
 local side = make("Frame", {
-	AnchorPoint = Vector2.new(0, 0.5),
-	Position = UDim2.new(0, 14, 0.5, 0),
+	AnchorPoint = Vector2.new(0, 1),
+	Position = UDim2.new(0, 14, 1, -16),
 	Size = UDim2.fromOffset(150, 330),
 	BackgroundTransparency = 1,
 }, gui)
@@ -372,7 +373,7 @@ end
 ---------------------------------------------------------------------------
 local shop = makeWindow("Shop", 730, 560)
 local tabs, pages = {}, {}
-local TAB_NAMES = { "UPGRADES", "WEAPONS", "ARSENAL", "PACKS", "SKINS", "CLAN", "CODES" }
+local TAB_NAMES = { "UPGRADES", "WEAPONS", "TURRETS", "ARSENAL", "PACKS", "SKINS", "CLAN", "CODES" }
 local function setTab(name)
 	for tabName, page in pairs(pages) do
 		page.Visible = tabName == name
@@ -380,7 +381,7 @@ local function setTab(name)
 	end
 end
 for i, name in ipairs(TAB_NAMES) do
-	tabs[name] = button({ Position = UDim2.fromOffset(12 + (i - 1) * 92, 12), Size = UDim2.fromOffset(86, 44), BackgroundColor3 = GREY, Text = name }, shop)
+	tabs[name] = button({ Position = UDim2.fromOffset(12 + (i - 1) * 82, 12), Size = UDim2.fromOffset(78, 44), BackgroundColor3 = GREY, Text = name }, shop)
 	tabs[name].Activated:Connect(function()
 		setTab(name)
 	end)
@@ -452,6 +453,25 @@ for order, id in ipairs(Config.WeaponOrder) do
 			toast(weapon.Name .. " in slot " .. slot .. " (press " .. slot .. ")", 2)
 		elseif message then
 			toast(message)
+		end
+	end)
+end
+
+-- TURRETS (anti-air turret types: buy with cash, equip one for all your turrets)
+local turretList = list(pages.TURRETS, UDim2.fromOffset(14, 0), UDim2.new(1, -28, 1, -14))
+local turretRows = {}
+for order, id in ipairs(Config.TurretTypeOrder) do
+	local info = Config.TurretTypes[id]
+	local row, title, desc, actionButton = makeRow(turretList, order, 1)
+	title.Text = info.Name
+	title.TextColor3 = info.Glow
+	desc.Text = string.format("%s  +%d%% shoot-down", info.Desc, math.floor(info.Intercept * 100 + 0.5))
+	turretRows[id] = { Row = row, Action = actionButton }
+	actionButton.Activated:Connect(function()
+		local owned = state and state.TurretTypes and state.TurretTypes[id]
+		local ok, message = R.TurretTypeRemote:InvokeServer(owned and "Equip" or "Buy", id)
+		if message then
+			toast(message, 3, ok and info.Glow or nil)
 		end
 	end)
 end
@@ -1313,6 +1333,21 @@ local function refresh()
 			row.Action.Text = weapon.Cash > 0 and ("$" .. Config.Format(weapon.Cash)) or "FREE"
 			row.Action.BackgroundColor3 = state.Cash >= weapon.Cash and GREEN or GREY
 			row.Slot.Visible = false
+		end
+	end
+	for id, row in pairs(turretRows) do
+		local info = Config.TurretTypes[id]
+		local owned = state.TurretTypes and state.TurretTypes[id]
+		local equipped = state.EquippedTurret == id
+		if equipped then
+			row.Action.Text = "EQUIPPED"
+			row.Action.BackgroundColor3 = GOLD
+		elseif owned then
+			row.Action.Text = "EQUIP"
+			row.Action.BackgroundColor3 = BLUE
+		else
+			row.Action.Text = info.Price > 0 and ("$" .. Config.Format(info.Price)) or "FREE"
+			row.Action.BackgroundColor3 = state.Cash >= info.Price and GREEN or GREY
 		end
 	end
 	for id, title in pairs(arsenalRows) do

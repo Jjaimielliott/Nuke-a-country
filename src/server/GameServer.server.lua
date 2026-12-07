@@ -68,6 +68,7 @@ R.RobuxUpgradeRemote = newRemote("RemoteFunction", "RobuxUpgrade")
 R.LaunchAtRemote = newRemote("RemoteFunction", "LaunchAt")
 R.WeaponRemote = newRemote("RemoteFunction", "Weapon")
 R.SlotRemote = newRemote("RemoteEvent", "Slot")
+R.TurretTypeRemote = newRemote("RemoteFunction", "TurretType")
 
 -- Send to a real player only (demo bots are plain tables)
 local function fire(remote, player, ...)
@@ -594,6 +595,8 @@ local function buildState(player)
 		CountrySkins = data.CountrySkins,
 		EquippedRocket = data.EquippedRocket,
 		EquippedCountry = data.EquippedCountry,
+		TurretTypes = data.TurretTypes,
+		EquippedTurret = data.EquippedTurret,
 	}
 	if extraState then
 		extraState(player, state)
@@ -630,19 +633,7 @@ end
 -- Blender models: imported into ReplicatedStorage > Models (Rocket, Reactor, Turret, Boat).
 -- Every caller falls back to the old block shapes when a model hasn't been imported yet.
 -- align "bottom" puts the model's base on anchorCF; "center" puts its middle there.
-local function placeModel(name, anchorCF, height, parent, align)
-	local folder = ReplicatedStorage:FindFirstChild("Models")
-	local template = folder and folder:FindFirstChild(name, true)
-	if not template then
-		return nil
-	end
-	local model = template:Clone()
-	if model:IsA("BasePart") then
-		local wrapper = Instance.new("Model")
-		wrapper.Name = name
-		model.Parent = wrapper
-		model = wrapper
-	end
+local function fitModel(model, anchorCF, height, parent, align)
 	for _, item in ipairs(model:GetDescendants()) do
 		if item:IsA("SurfaceAppearance") then
 			item:Destroy() -- let Color/Material show (skins recolour parts)
@@ -663,6 +654,54 @@ local function placeModel(name, anchorCF, height, parent, align)
 	model:PivotTo(target * pivotOffset)
 	model.Parent = parent
 	return model
+end
+
+local function placeModel(name, anchorCF, height, parent, align)
+	local folder = ReplicatedStorage:FindFirstChild("Models")
+	local template = folder and folder:FindFirstChild(name, true)
+	if not template then
+		return nil
+	end
+	local model = template:Clone()
+	if model:IsA("BasePart") then
+		local wrapper = Instance.new("Model")
+		wrapper.Name = name
+		model.Parent = wrapper
+		model = wrapper
+	end
+	return fitModel(model, anchorCF, height, parent, align)
+end
+
+-- Build one model from several separately-coloured meshes, e.g. Reactor_T3_Shell + Reactor_T3_Core.
+-- Returns nil when the first (main) mesh hasn't been imported yet.
+local function assembleModel(names, anchorCF, parent, align)
+	local folder = ReplicatedStorage:FindFirstChild("Models")
+	if not folder or not folder:FindFirstChild(names[1], true) then
+		return nil
+	end
+	local model = Instance.new("Model")
+	model.Name = names[1]
+	for _, name in ipairs(names) do
+		local mesh = folder:FindFirstChild(name, true)
+		if mesh and mesh:IsA("BasePart") then
+			mesh:Clone().Parent = model
+		end
+	end
+	return fitModel(model, anchorCF, nil, parent, align)
+end
+
+-- colours by the part's name ending: { Shell = { Color, Material }, Core = {...} }
+local function paintBySuffix(model, looks)
+	for _, part in ipairs(model:GetDescendants()) do
+		if part:IsA("BasePart") then
+			local suffix = string.match(part.Name, "_([%a]+)%d*$")
+			local look = suffix and looks[suffix]
+			if look then
+				part.Color = look[1]
+				part.Material = look[2] or part.Material
+			end
+		end
+	end
 end
 
 -- colours: { PartName = { Color, Material } }
@@ -824,6 +863,26 @@ local function rebuildReactor(plot, data)
 	if level > 0 then
 		local height = 16 + math.min(level, 30) * 0.5
 		local width = 14 + math.min(level, 30) * 0.2
+		local tier = Config.ModelTier(level, Config.ReactorTierLevels, Config.ReactorMaxTier)
+		local prefix = "Reactor_T" .. tier .. "_"
+		local tiered = assembleModel({ prefix .. "Shell", prefix .. "Trim", prefix .. "Base", prefix .. "Core", prefix .. "Core2", prefix .. "Core3", prefix .. "Core4", prefix .. "Core5" }, CFrame.new(p + Vector3.new(0, 1, 0)), b.Folder)
+		if tiered then
+			local glow = Config.ReactorGlow[tier]
+			paintBySuffix(tiered, {
+				Shell = { Color3.fromRGB(220, 220, 224), Enum.Material.Concrete },
+				Trim = { Color3.fromRGB(210, 50, 40), Enum.Material.SmoothPlastic },
+				Base = { Color3.fromRGB(70, 74, 80), Enum.Material.DiamondPlate },
+				Core = { glow, Enum.Material.Neon },
+			})
+			local core = tiered:FindFirstChild(prefix .. "Core")
+			if core then
+				make("PointLight", { Color = glow, Range = 40 + tier * 4, Brightness = 4 }, core)
+			end
+			if b.Wrecked then
+				wreckVisual(b)
+			end
+			return
+		end
 		local tower = placeModel("Reactor", CFrame.new(p + Vector3.new(0, 1, 0)), height + 4, b.Folder)
 		if tower then
 			paintModel(tower, {
@@ -908,8 +967,48 @@ local function rebuildAirDefense(plot, data)
 	local spin = TweenInfo.new(4, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1)
 	TweenService:Create(dish, spin, { CFrame = dish.CFrame * CFrame.Angles(math.rad(180), 0, 0) }):Play()
 
+	local typeId = Config.TurretTypes[data.EquippedTurret] and data.EquippedTurret or "Bulwark"
+	local typeInfo = Config.TurretTypes[typeId]
+	local tier = Config.ModelTier(data.Upgrades.TurretPower or 0, Config.TurretTierLevels, Config.TurretMaxTier)
+	local prefix = typeId .. "_T" .. tier .. "_"
+	local looks = {
+		Base = { typeInfo.Armor, Enum.Material.Metal },
+		Head = { typeInfo.Armor, Enum.Material.Metal },
+		BaseTrim = { Config.TierTrim[tier], Enum.Material.Metal },
+		HeadTrim = { Config.TierTrim[tier], Enum.Material.Metal },
+		Gun = { Color3.fromRGB(30, 30, 34), Enum.Material.Metal },
+		Glow = { typeInfo.Glow, Enum.Material.Neon },
+	}
+	plot.TurretTracer = typeInfo.Tracer
 	for i = 1, math.min(data.Upgrades.AATurrets, #L.TURRET_SPOTS) do
 		local spot = plot.Origin + L.TURRET_SPOTS[i]
+		local tieredBase = assembleModel({ prefix .. "Base", prefix .. "BaseTrim" }, CFrame.new(spot), b.Folder)
+		local tieredHead = tieredBase and assembleModel({ prefix .. "Head", prefix .. "HeadTrim", prefix .. "Gun", prefix .. "Glow" }, CFrame.new(), nil, "center")
+		if tieredHead then
+			paintBySuffix(tieredBase, looks)
+			paintBySuffix(tieredHead, looks)
+			local _, baseSize = tieredBase:GetBoundingBox()
+			local _, headSize = tieredHead:GetBoundingBox()
+			local centre = spot + Vector3.new(0, baseSize.Y + headSize.Y * 0.4, 0)
+			local aim = CFrame.lookAt(centre, centre + Vector3.new(0, 0.35, -1))
+			local head = make("Part", {
+				Name = "TurretHead",
+				Anchored = true,
+				CanCollide = false,
+				CanQuery = false,
+				CanTouch = false,
+				Transparency = 1,
+				Size = Vector3.new(2, 2, 2),
+				CFrame = aim,
+			}, b.Folder)
+			tieredHead:PivotTo(aim * tieredHead:GetBoundingBox():ToObjectSpace(tieredHead:GetPivot()))
+			weldModel(tieredHead, head)
+			table.insert(plot.Turrets, head)
+			continue
+		end
+		if tieredBase then
+			tieredBase:Destroy()
+		end
 		local base = placeModel("TurretBase", CFrame.new(spot), 4, b.Folder)
 		if base then
 			paintModel(base, { TurretBase = { Color3.fromRGB(70, 75, 70), Enum.Material.Metal } })
@@ -1043,14 +1142,35 @@ local function rebuildBarracks(plot, data)
 	end
 end
 
+-- Raid boat: a new ship design every 10 Boat levels (falls back to the single Boat model)
+local function buildBoatModel(data, anchorCF, parent)
+	local tier = Config.ModelTier(data.Upgrades.Boat, Config.BoatTierLevels, Config.BoatMaxTier)
+	local prefix = "Boat_T" .. tier .. "_"
+	local model = assembleModel({ prefix .. "Hull", prefix .. "Deck", prefix .. "Super", prefix .. "Gun", prefix .. "Glow" }, anchorCF, parent)
+	if model then
+		paintBySuffix(model, {
+			Hull = { Color3.fromRGB(80, 86, 94), Enum.Material.Metal },
+			Deck = { Color3.fromRGB(120, 95, 70), Enum.Material.WoodPlanks },
+			Super = { Color3.fromRGB(215, 218, 222), Enum.Material.Metal },
+			Gun = { Color3.fromRGB(35, 36, 40), Enum.Material.Metal },
+			Glow = { Color3.fromRGB(80, 220, 255), Enum.Material.Neon },
+		})
+		return model
+	end
+	return placeModel("Boat", anchorCF, 7.5, parent)
+end
+
 local function rebuildDock(plot, data)
 	plot.DockFolder:ClearAllChildren()
 	local o = plot.Origin
 	box(plot.DockFolder, Vector3.new(10, 1, 50), o + Vector3.new(0, 0.2, 95), Color3.fromRGB(120, 90, 60), Enum.Material.WoodPlanks)
 	local boatCFrame = CFrame.new(o + Vector3.new(14, -2.5, 122))
-	local length = 18 + data.Upgrades.Boat
-	box(plot.DockFolder, Vector3.new(7, 3, length), boatCFrame.Position, Color3.fromRGB(90, 95, 100), Enum.Material.Metal)
-	box(plot.DockFolder, Vector3.new(5, 3, 5), boatCFrame.Position + Vector3.new(0, 3, 2), Color3.fromRGB(200, 200, 205), Enum.Material.Metal)
+	local docked = buildBoatModel(data, boatCFrame * CFrame.new(0, -1.5, 0), plot.DockFolder)
+	if not docked then
+		local length = 18 + data.Upgrades.Boat
+		box(plot.DockFolder, Vector3.new(7, 3, length), boatCFrame.Position, Color3.fromRGB(90, 95, 100), Enum.Material.Metal)
+		box(plot.DockFolder, Vector3.new(5, 3, 5), boatCFrame.Position + Vector3.new(0, 3, 2), Color3.fromRGB(200, 200, 205), Enum.Material.Metal)
+	end
 	-- RAID pad on the base edge
 	local raidPad = box(plot.DockFolder, Vector3.new(8, 0.6, 8), o + L.DOCK_SPOT + Vector3.new(0, 0.3, 0), Color3.fromRGB(60, 160, 255), Enum.Material.Neon)
 	makeBillboard(raidPad, "⚔ RAID BY BOAT", UDim2.fromScale(14, 3), Vector3.new(0, 4, 0), Color3.fromRGB(150, 210, 255))
@@ -1573,7 +1693,7 @@ local function turretFire(victimPlot, position)
 		CastShadow = false,
 		Size = Vector3.new(0.5, 0.5, distance),
 		CFrame = CFrame.lookAt(from, position) * CFrame.new(0, 0, -distance / 2),
-		Color = Color3.fromRGB(255, 235, 120),
+		Color = victimPlot.TurretTracer or Color3.fromRGB(255, 235, 120),
 		Material = Enum.Material.Neon,
 	}, worldFolder)
 	Debris:AddItem(tracerPart, 0.15)
@@ -2275,7 +2395,7 @@ local function startBoatRaid(attacker, victim)
 
 	local boat = box(worldFolder, Vector3.new(7, 3, 20), from, Color3.fromRGB(90, 95, 100), Enum.Material.Metal, { CanCollide = false, CanQuery = false })
 	local cabin = box(worldFolder, Vector3.new(5, 3, 5), from + Vector3.new(0, 3, 2), Color3.fromRGB(200, 200, 205), Enum.Material.Metal, { CanCollide = false, CanQuery = false })
-	local boatModel = placeModel("Boat", boat.CFrame * CFrame.new(0, -1.5, 0), 7.5, nil)
+	local boatModel = buildBoatModel(data, boat.CFrame * CFrame.new(0, -1.5, 0), nil)
 	if boatModel then
 		boat.Transparency = 1
 		cabin.Transparency = 1
@@ -2941,7 +3061,7 @@ buyUpgrade = function(player, id, currency)
 		rebuildMine(plot, data)
 	elseif id == "Reactor" then
 		rebuildReactor(plot, data)
-	elseif id == "AATurrets" then
+	elseif id == "AATurrets" or id == "TurretPower" then
 		rebuildAirDefense(plot, data)
 	elseif id == "Soldiers" or id == "TroopTurrets" then
 		if not plot.Raider then
@@ -3076,6 +3196,10 @@ local function loadData(player)
 			end
 		end
 		mergeFlags(data.CountrySkins, saved.CountrySkins, Config.CountrySkins)
+		mergeFlags(data.TurretTypes, saved.TurretTypes, Config.TurretTypes)
+		if not data.TurretTypes[data.EquippedTurret] then
+			data.EquippedTurret = "Bulwark"
+		end
 		if saved.Tutorial == nil then
 			data.Tutorial = 99 -- players from before the tutorial existed skip it
 		end
@@ -3476,6 +3600,31 @@ R.ShootDownRemote.OnServerInvoke = function(player, id)
 	fire(R.Notify, player, "Nuke SHOT DOWN!")
 	warScore(player, control.Attacker, Config.War.Score.ShootDown)
 	return true
+end
+
+-- Buy / equip an anti-air turret type (cash)
+R.TurretTypeRemote.OnServerInvoke = function(player, action, id)
+	local data, plot = playerData[player], playerPlot[player]
+	local info = type(id) == "string" and Config.TurretTypes[id]
+	if not data or not plot or not info then
+		return false, "Unknown turret."
+	end
+	if action == "Buy" then
+		if data.TurretTypes[id] then
+			return false, "You already own it."
+		end
+		if data.Cash < info.Price then
+			return false, "Not enough cash."
+		end
+		data.Cash -= info.Price
+		data.TurretTypes[id] = true
+	elseif not data.TurretTypes[id] then
+		return false, "Buy it first."
+	end
+	data.EquippedTurret = id
+	rebuildAirDefense(plot, data)
+	refresh(player)
+	return true, info.Name .. " equipped on all your anti-air turrets!"
 end
 
 R.BuyRemote.OnServerInvoke = function(player, id, currency)
@@ -4478,7 +4627,7 @@ local function spawnShip(index, count, playerCount)
 					local data = playerData[owner]
 					if data and data.Upgrades.AATurrets > 0 and isWorking(plot, "AirDefense") and (plot.Origin - shipPos).Magnitude < 320 then
 						turretFire(plot, shipPos)
-						damageShip(ship, owner, Config.Airship.TurretDamage * data.Upgrades.AATurrets)
+						damageShip(ship, owner, Config.Airship.TurretDamage * data.Upgrades.AATurrets * (1 + 0.05 * (data.Upgrades.TurretPower or 0)))
 						if ship.Gone then
 							break
 						end
@@ -4600,11 +4749,15 @@ if Config.StudioDemoBots and RunService:IsStudio() then
 			data.Upgrades.CountrySize = math.random(0, 9)
 			data.Rank = math.random(2, 15)
 			data.Upgrades.Drills = math.random(0, 11)
-			data.Upgrades.Reactor = math.random(1, 60)
-			data.Upgrades.AATurrets = math.random(0, 8)
+			data.Upgrades.AATurrets = math.random(2, 8)
+			data.Upgrades.TurretPower = math.random(0, 50)
+			data.Upgrades.Reactor = math.random(1, 100)
+			data.Upgrades.Boat = math.random(0, 50)
+			local turretIds = Config.TurretTypeOrder
+			data.EquippedTurret = turretIds[math.random(1, #turretIds)]
+			data.TurretTypes[data.EquippedTurret] = true
 			data.Upgrades.TroopTurrets = math.random(0, 6)
 			data.Upgrades.Soldiers = math.random(0, 12)
-			data.Upgrades.Boat = math.random(0, 10)
 			data.Skills.Salvo = math.random(0, 4)
 			local skin = skins[math.random(1, #skins)]
 			data.CountrySkins[skin] = true
