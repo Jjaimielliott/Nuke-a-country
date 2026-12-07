@@ -50,6 +50,9 @@ R.SetAimRemote = newRemote("RemoteFunction", "SetAim")
 R.TargetInfoRemote = newRemote("RemoteFunction", "TargetInfo")
 R.MoveModeRemote = newRemote("RemoteEvent", "MoveMode")
 R.MoveBuildingRemote = newRemote("RemoteFunction", "MoveBuilding")
+R.DecorRemote = newRemote("RemoteFunction", "Decor")
+R.ArmorRemote = newRemote("RemoteFunction", "Armor")
+R.PoseRemote = newRemote("RemoteEvent", "Pose")
 R.ShootDownRemote = newRemote("RemoteFunction", "ShootDown")
 R.LockRemote = newRemote("RemoteFunction", "Lock")
 R.BuyRemote = newRemote("RemoteFunction", "Buy")
@@ -268,7 +271,7 @@ L.TROOP_TURRET_SPOTS = {
 }
 
 -- Movable buildings: each one's offset from its default spot (data.Layout)
-L.MOVABLE = { Launch = 50, Reactor = 20, Bank = 16, AirDefense = 16, Barracks = 18, Depot = 22 } -- footprint radius
+L.MOVABLE = { Launch = 50, Reactor = 20, Bank = 16, AirDefense = 16, Barracks = 22, Depot = 22 } -- footprint radius
 L.BASE_HALF = 100 -- the concrete base pad is 200 x 200
 L.CITY_INNER = 108 -- the city starts this far from the centre
 L.ROAD = 130 -- ring road distance from the centre
@@ -630,6 +633,10 @@ local function buildState(player)
 		EquippedJet = data.EquippedJet,
 		Floors = data.Floors,
 		EquippedFloor = data.EquippedFloor,
+		Decor = data.Decor,
+		Armors = data.Armors,
+		EquippedArmor = data.EquippedArmor,
+		NukesPerLaunch = Config.NukesPerLaunch(data),
 		EquippedTurret = data.EquippedTurret,
 	}
 	if extraState then
@@ -2504,6 +2511,19 @@ local function fireNuke(player, from, targetPlot, payout, cam, rider)
 	if hit then
 		local damage = victim and Config.NukeBuildingDamage * Config.BuildingDamageMultiplier(data) or 0
 		hitCountry(player, targetPlot, target, payout, skin, damage, true, Config.BlastRadius(data))
+		-- Cluster Bombs (Robux skill): bomblets burst around the impact, +15% cash each
+		local clusters = data.Skills.Cluster or 0
+		if clusters > 0 and targetPlot.Folder.Parent then
+			task.spawn(function()
+				for c = 1, clusters do
+					task.wait(0.12)
+					local angle = c * 2.4
+					local spread = 12 + c * 2
+					local spot = target + Vector3.new(math.cos(angle) * spread, 0, math.sin(angle) * spread)
+					hitCountry(player, targetPlot, spot, math.floor(payout * 0.15), skin, damage * 0.2, false, Config.BlastRadius(data) * 0.35)
+				end
+			end)
+		end
 	elseif victim then
 		fire(R.Notify, player, displayName(victim) .. "'s defenses shot down your nuke!")
 	end
@@ -2590,7 +2610,7 @@ local function launch(player, target)
 	end
 	plot.LastTarget = target
 
-	local count = Config.SiloCount(data)
+	local count = Config.NukesPerLaunch(data)
 	plot.NextLaunch = now() + Config.Cooldown(data)
 	local payout = payoutFor(player)
 	if targetPlot then
@@ -2601,7 +2621,7 @@ local function launch(player, target)
 	end
 	pushState(player)
 	for i = 1, count do
-		local pad = plot.Pads[i]
+		local pad = plot.Pads[(i - 1) % math.max(#plot.Pads, 1) + 1]
 		if pad then
 			pad.Rocket:PivotTo(pad.Rocket:GetPivot() - Vector3.new(0, 30, 0)) -- hide while reloading
 			if ship then
@@ -2617,6 +2637,113 @@ end
 ---------------------------------------------------------------------------
 -- Special weapons (Robux only)
 ---------------------------------------------------------------------------
+-- Glowing effect part that fades out
+function L.fx(props, life)
+	props.Anchored = true
+	props.CanCollide = false
+	props.CanQuery = false
+	props.CanTouch = false
+	props.CastShadow = false
+	props.Material = props.Material or Enum.Material.Neon
+	local part = make("Part", props, worldFolder)
+	if life then
+		TweenService:Create(part, TweenInfo.new(life), { Transparency = 1 }):Play()
+		Debris:AddItem(part, life + 0.1)
+	end
+	return part
+end
+
+-- Seconds between hits for the new missile types
+L.specialGaps = { Wolfpack = 0.12, NovaBomb = 0, Satellite = 0.45, HaloRing = 0.06, BloodMoon = 0.3 }
+
+-- Each new missile type's own flight. Return true if it hits.
+L.specialFlights = {
+	-- hunter missiles dive in from above the city
+	Wolfpack = function(plot, targetPlot, target, victimPlot, chance, spec)
+		local from = target + Vector3.new(math.random(-40, 40), 160, math.random(-40, 40))
+		return flyArc({
+			From = from,
+			To = target,
+			Height = 40,
+			Duration = 1.2 + math.random() * 0.5,
+			Skin = { Body = Color3.fromRGB(60, 60, 64), Trail = spec.Color, Blast = spec.Color, Cloud = Color3.fromRGB(90, 70, 60) },
+			Victim = victimPlot,
+			Chance = chance * 0.5,
+		})
+	end,
+	-- a slow purple void orb, then a collapse and a huge blast
+	NovaBomb = function(plot, targetPlot, target)
+		local orb = L.fx({ Shape = Enum.PartType.Ball, Size = Vector3.one * 14, Color = Color3.fromRGB(120, 40, 220), Transparency = 0.1, Position = target + Vector3.new(0, 220, 0) })
+		make("PointLight", { Color = Color3.fromRGB(170, 70, 255), Range = 60, Brightness = 6 }, orb)
+		local fall = TweenService:Create(orb, TweenInfo.new(3, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Position = target + Vector3.new(0, 8, 0) })
+		fall:Play()
+		fall.Completed:Wait()
+		local ring = L.fx({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.6, 120, 120), Color = Color3.fromRGB(60, 10, 110), Transparency = 0.4, CFrame = CFrame.new(target + Vector3.new(0, 1, 0)) * CFrame.Angles(0, 0, math.rad(90)) })
+		TweenService:Create(ring, TweenInfo.new(0.6), { Size = Vector3.new(0.6, 4, 4) }):Play()
+		TweenService:Create(orb, TweenInfo.new(0.6), { Size = Vector3.one * 3 }):Play()
+		task.wait(0.6)
+		ring:Destroy()
+		orb:Destroy()
+		local burst = L.fx({ Shape = Enum.PartType.Ball, Size = Vector3.one * 10, Color = Color3.fromRGB(190, 110, 255), Transparency = 0.2, Position = target }, 1.2)
+		TweenService:Create(burst, TweenInfo.new(0.8), { Size = Vector3.one * 160 }):Play()
+		return true
+	end,
+	-- an orbital laser column from the sky, walking across the city
+	Satellite = function(plot, targetPlot, target, victimPlot, chance, spec)
+		local sky = target + Vector3.new(0, 600, 0)
+		local beam = L.fx({ Size = Vector3.new(4, 600, 4), Color = spec.Color, Transparency = 0.1, CFrame = CFrame.new((sky + target) / 2) }, 0.5)
+		make("PointLight", { Color = spec.Color, Range = 40, Brightness = 8 }, beam)
+		L.fx({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.5, 18, 18), Color = Color3.new(1, 1, 1), CFrame = CFrame.new(target + Vector3.new(0, 0.6, 0)) * CFrame.Angles(0, 0, math.rad(90)) }, 0.4)
+		task.wait(0.15)
+		return true
+	end,
+	-- a giant ring descends and slams the ground; blasts go off all around it
+	HaloRing = function(plot, targetPlot, target)
+		local centre = targetPlot.CountryCenter or targetPlot.Origin
+		if not targetPlot.HaloActive then
+			targetPlot.HaloActive = true
+			local ring = L.fx({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(3, 150, 150), Color = Color3.fromRGB(150, 220, 255), Transparency = 0.25, CFrame = CFrame.new(centre + Vector3.new(0, 300, 0)) * CFrame.Angles(0, 0, math.rad(90)) })
+			local hole = L.fx({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(3.4, 130, 130), Color = Color3.fromRGB(10, 20, 40), Transparency = 0.6, CFrame = ring.CFrame })
+			for _, part in ipairs({ ring, hole }) do
+				TweenService:Create(part, TweenInfo.new(1.4, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { CFrame = CFrame.new(centre + Vector3.new(0, 2, 0)) * CFrame.Angles(0, 0, math.rad(90)) }):Play()
+			end
+			task.delay(1.4, function()
+				TweenService:Create(ring, TweenInfo.new(0.8), { Transparency = 1, Size = Vector3.new(3, 220, 220) }):Play()
+				Debris:AddItem(ring, 0.9)
+				hole:Destroy()
+				targetPlot.HaloActive = nil
+			end)
+		end
+		task.wait(1.4)
+		return true
+	end,
+	-- red sky, a blood moon, meteors falling from it
+	BloodMoon = function(plot, targetPlot, target, victimPlot, chance, spec)
+		local centre = targetPlot.CountryCenter or targetPlot.Origin
+		if not targetPlot.MoonActive then
+			targetPlot.MoonActive = true
+			local moon = L.fx({ Shape = Enum.PartType.Ball, Size = Vector3.one * 70, Color = spec.Color, Transparency = 0.05, Position = centre + Vector3.new(0, 420, -150) })
+			make("PointLight", { Color = spec.Color, Range = 60, Brightness = 10 }, moon)
+			local fog = L.fx({ Shape = Enum.PartType.Ball, Size = Vector3.one * 420, Color = Color3.fromRGB(120, 0, 10), Transparency = 0.85, Position = centre, Material = Enum.Material.ForceField })
+			task.delay(7, function()
+				TweenService:Create(moon, TweenInfo.new(1.5), { Transparency = 1 }):Play()
+				TweenService:Create(fog, TweenInfo.new(1.5), { Transparency = 1 }):Play()
+				Debris:AddItem(moon, 1.6)
+				Debris:AddItem(fog, 1.6)
+				targetPlot.MoonActive = nil
+			end)
+		end
+		local from = centre + Vector3.new(math.random(-60, 60), 400, -150 + math.random(-40, 40))
+		local meteor = L.fx({ Shape = Enum.PartType.Ball, Size = Vector3.one * 6, Color = Color3.fromRGB(255, 70, 40), Position = from })
+		make("Fire", { Size = 10, Heat = 4, Color = Color3.fromRGB(255, 60, 30), SecondaryColor = Color3.fromRGB(80, 0, 0) }, meteor)
+		local fall = TweenService:Create(meteor, TweenInfo.new(1.1, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Position = target })
+		fall:Play()
+		fall.Completed:Wait()
+		meteor:Destroy()
+		return true
+	end,
+}
+
 local function runStrike(player, id, targetPlot)
 	local plot = playerPlot[player]
 	local data = playerData[player]
@@ -2634,11 +2761,21 @@ local function runStrike(player, id, targetPlot)
 	if victim then
 		fire(R.Notify, victim, "⚠ INCOMING! " .. displayName(player) .. " launched a " .. spec.Name .. " at you!")
 	end
-	for _ = 1, spec.Hits do
+	local lineStart, lineStep = cityPoint(targetPlot), Vector3.new(math.random(-1, 1) * 14 + 7, 0, 14)
+	local centre = targetPlot.CountryCenter or targetPlot.Origin
+	for hitIndex = 1, spec.Hits do
 		task.spawn(function()
 			local target = cityPoint(targetPlot)
+			if id == "Satellite" then
+				target = lineStart + lineStep * (hitIndex - 1) -- the laser walks across the city
+			elseif id == "HaloRing" then
+				local angle = (hitIndex / spec.Hits) * math.pi * 2
+				target = centre + Vector3.new(math.cos(angle) * 70, 0, math.sin(angle) * 70)
+			end
 			local hit
-			if id == "Airstrike" then
+			if L.specialFlights[id] then
+				hit = L.specialFlights[id](plot, targetPlot, target, victim and targetPlot or nil, chance, spec)
+			elseif id == "Airstrike" then
 				local jetId = Config.JetSkins[data.EquippedJet] and data.EquippedJet or "Classic"
 				local jetSkin = table.clone(Config.JetSkins[jetId])
 				jetSkin.Id = jetId
@@ -2657,10 +2794,11 @@ local function runStrike(player, id, targetPlot)
 				})
 			end
 			if hit then
-				hitCountry(player, targetPlot, target, perHit, skin, victim and Config.SpecialBuildingDamage * demolition or 0, id ~= "Airstrike", id == "Airstrike" and radius * 0.6 or radius)
+				local blastRadius = id == "Airstrike" and radius * 0.6 or radius * (spec.RadiusScale or 1)
+				hitCountry(player, targetPlot, target, perHit, skin, victim and Config.SpecialBuildingDamage * demolition or 0, id ~= "Airstrike", blastRadius)
 			end
 		end)
-		task.wait(id == "Airstrike" and 0.5 or 0.25)
+		task.wait(L.specialGaps[id] or (id == "Airstrike" and 0.5 or 0.25))
 	end
 end
 
@@ -3204,6 +3342,66 @@ function L.swingPose(character)
 	up:Play()
 end
 
+-- Sliding: lean back with the legs out in front
+function L.slidePose(character, on)
+	local root = joint(character, "LowerTorso", "Root")
+	local rightHip = joint(character, "RightUpperLeg", "RightHip")
+	local leftHip = joint(character, "LeftUpperLeg", "LeftHip")
+	local rightKnee = joint(character, "RightLowerLeg", "RightKnee")
+	local function set(info, offset)
+		if info then
+			TweenService:Create(info.Target, TweenInfo.new(0.12, Enum.EasingStyle.Quad), { [info.Prop] = info.Base * offset }):Play()
+		end
+	end
+	if on then
+		set(root, CFrame.new(0, -1.1, 0) * CFrame.Angles(math.rad(-55), 0, 0))
+		set(rightHip, CFrame.Angles(math.rad(70), 0, 0))
+		set(leftHip, CFrame.Angles(math.rad(35), 0, 0))
+		set(rightKnee, CFrame.Angles(math.rad(-10), 0, 0))
+	else
+		for _, info in ipairs({ root, rightHip, leftHip, rightKnee }) do
+			set(info, CFrame.new())
+		end
+	end
+end
+
+-- Reloading: the left hand drops to the gun, pulls the mag, slaps a new one in
+function L.reloadPose(character, duration)
+	local left = joint(character, "LeftUpperArm", "LeftShoulder")
+	local right = joint(character, "RightUpperArm", "RightShoulder")
+	if not left or not right then
+		return
+	end
+	local gunLeft = CFrame.Angles(0, math.rad(-38), 0) * CFrame.Angles(math.rad(80), 0, 0)
+	local steps = {
+		{ left, CFrame.Angles(math.rad(25), 0, math.rad(-15)), 0.25 },
+		{ right, CFrame.Angles(math.rad(60), 0, math.rad(15)), 0.15 },
+		{ left, CFrame.Angles(0, math.rad(-30), 0) * CFrame.Angles(math.rad(55), 0, 0), 0.25 },
+		{ left, gunLeft, 0.15 },
+		{ right, CFrame.Angles(math.rad(88), 0, 0), 0.15 },
+	}
+	local scale = (duration or 1.5) / 0.95
+	task.spawn(function()
+		for _, step in ipairs(steps) do
+			local info = step[1]
+			TweenService:Create(info.Target, TweenInfo.new(step[3] * scale, Enum.EasingStyle.Quad), { [info.Prop] = info.Base * step[2] }):Play()
+			task.wait(step[3] * scale)
+		end
+	end)
+end
+
+R.PoseRemote.OnServerEvent:Connect(function(player, kind, value)
+	local character = player.Character
+	if not character then
+		return
+	end
+	if kind == "Slide" then
+		L.slidePose(character, value == true)
+	elseif kind == "Reload" then
+		L.reloadPose(character, math.clamp(tonumber(value) or 1.5, 0.3, 4))
+	end
+end)
+
 local function showHeldWeapon(player, id)
 	local held = heldWeapon[player]
 	if held and held.Id == id and held.Model.Parent then
@@ -3527,7 +3725,10 @@ local function buySkill(player, id, currency)
 	if not Config.SkillUnlocked(data, id) then
 		return false, "Locked! Upgrade the skills above it first."
 	end
-	if id == "Salvo" and level + 2 > Config.MaxNukeStations(data.Rank) then
+	if skill.RobuxOnly then
+		return false, skill.Name .. " is Robux only."
+	end
+	if id == "Salvo" and level < 4 and level + 2 > Config.MaxNukeStations(data.Rank) then
 		return false, string.format("Reach Rank %d to build another nuke station.", (level + 1) * 5)
 	end
 	local cost = Config.SkillCost(id, level)
@@ -3597,7 +3798,7 @@ local function robuxUpgradeAllowed(player, kind, id)
 		if not Config.SkillUnlocked(data, id) then
 			return false, "Locked! Upgrade the skills above it first."
 		end
-		if id == "Salvo" and level + 2 > Config.MaxNukeStations(data.Rank) then
+		if id == "Salvo" and level < 4 and level + 2 > Config.MaxNukeStations(data.Rank) then
 			return false, string.format("Reach Rank %d to build another nuke station.", (level + 1) * 5)
 		end
 		return true, level
@@ -3623,6 +3824,10 @@ promptRobuxUpgrade = function(player, kind, id)
 	end
 	local _, tier = Config.RobuxUpgradePrice(kind, id, levelOrMessage)
 	local product = Config.Products["Upgrade" .. tier]
+	if product.Id == 0 and RunService:IsStudio() then
+		pendingRobux[player] = { Kind = kind, Id = id }
+		return L.applyRobuxUpgrade(player) -- test it in Studio before the products exist
+	end
 	if product.Id == 0 then
 		return false, "Robux upgrades aren't set up yet. Add the Upgrade product IDs in Config."
 	end
@@ -3632,6 +3837,9 @@ promptRobuxUpgrade = function(player, kind, id)
 end
 
 local function applyRobuxUpgrade(player)
+	return L.applyRobuxUpgrade(player)
+end
+function L.applyRobuxUpgrade(player)
 	local pending = pendingRobux[player]
 	pendingRobux[player] = nil
 	local data = playerData[player]
@@ -4075,6 +4283,23 @@ local function loadData(player)
 		if not data.Floors[data.EquippedFloor] then
 			data.EquippedFloor = "Default"
 		end
+		if type(saved.Decor) == "table" then
+			for _, item in ipairs(saved.Decor) do
+				if #data.Decor < Config.MaxDecorations and type(item) == "table" and Config.Decorations[item.Id] and type(item.X) == "number" and type(item.Z) == "number" then
+					table.insert(data.Decor, { Id = item.Id, X = item.X, Z = item.Z, R = tonumber(item.R) or 0 })
+				end
+			end
+		end
+		if type(saved.Armors) == "table" then
+			for id, level in pairs(saved.Armors) do
+				if Config.Armors[id] and type(level) == "number" then
+					data.Armors[id] = math.clamp(math.floor(level), 0, Config.ArmorMaxLevel)
+				end
+			end
+		end
+		if type(saved.EquippedArmor) == "string" and data.Armors[saved.EquippedArmor] then
+			data.EquippedArmor = saved.EquippedArmor
+		end
 	end
 	return data, true
 end
@@ -4135,7 +4360,7 @@ local function applyOfflineEarnings(data)
 	local bankGain = data.BankStored - bankBefore
 	local ups = Config.UraniumPerSecond(data)
 	if data.Skills.AutoLaunch >= 1 then
-		local launches = Config.SiloCount(data) / Config.Cooldown(data)
+		local launches = Config.NukesPerLaunch(data) / Config.Cooldown(data)
 		local cash = math.floor(launches * Config.Payout(data) * away * Config.OfflineRate)
 		data.Cash += cash
 		return string.format("Welcome back! You earned $%s, and your Bank filled up by $%s (%s away).", Config.Format(cash), Config.Format(bankGain), formatTime(away))
@@ -4179,6 +4404,10 @@ local function onCharacterAdded(player, character)
 	end
 	local humanoid = character:WaitForChild("Humanoid", 10)
 	if humanoid then
+		task.defer(function()
+			character:WaitForChild("UpperTorso", 5)
+			L.applyArmor(player, character)
+		end)
 		humanoid.Died:Connect(function()
 			local fighting = combatPlot[player]
 			if fighting and fighting.Raider == player then
@@ -4249,7 +4478,353 @@ function L.relayout(player)
 	end
 	playerPlot[player] = plot
 	L.setupPlot(player, plot, data)
+	L.buildDecor(plot, data, player)
 	refresh(player)
+end
+
+
+---------------------------------------------------------------------------
+-- Decorations: placed anywhere on your base / islands, paid with uranium
+---------------------------------------------------------------------------
+L.decorLooks = {
+	Body = { Color3.fromRGB(200, 200, 205), Enum.Material.Concrete },
+	Trim = { Color3.fromRGB(230, 140, 40), Enum.Material.Metal },
+	Dark = { Color3.fromRGB(45, 40, 36), Enum.Material.Metal },
+	Glow = { Color3.fromRGB(80, 220, 255), Enum.Material.Neon },
+	Leaf = { Color3.fromRGB(70, 140, 60), Enum.Material.Grass },
+	Wood = { Color3.fromRGB(120, 84, 52), Enum.Material.Wood },
+	Water = { Color3.fromRGB(60, 150, 220), Enum.Material.Glass },
+	Flower = { Color3.fromRGB(235, 80, 120), Enum.Material.SmoothPlastic },
+	Stone = { Color3.fromRGB(150, 150, 140), Enum.Material.Slate },
+	Gold = { Color3.fromRGB(230, 185, 70), Enum.Material.Metal },
+}
+L.decorParts = {} -- cache: Id -> { mesh templates }
+
+function L.decorModel(id, cf, parent)
+	local parts = L.decorParts[id]
+	if not parts then
+		parts = {}
+		local folder = ReplicatedStorage:FindFirstChild("Models")
+		local prefix = "Decor_" .. id .. "_"
+		for _, item in ipairs(folder and folder:GetDescendants() or {}) do
+			if item:IsA("BasePart") and string.sub(item.Name, 1, #prefix) == prefix then
+				table.insert(parts, item)
+			end
+		end
+		L.decorParts[id] = parts
+	end
+	local model = Instance.new("Model")
+	model.Name = "Decor_" .. id
+	if #parts == 0 then
+		-- not imported yet: a simple stand-in
+		local info = Config.Decorations[id]
+		make("Part", { Size = Vector3.new(info.Radius * 1.2, info.Radius * 1.5, info.Radius * 1.2), Color = Color3.fromRGB(90, 160, 80), Material = Enum.Material.Grass }, model)
+	else
+		for _, part in ipairs(parts) do
+			part:Clone().Parent = model
+		end
+		paintBySuffix(model, L.decorLooks)
+	end
+	fitModel(model, cf, nil, parent, "bottom")
+	for _, part in ipairs(model:GetDescendants()) do
+		if part:IsA("BasePart") then
+			part.CanCollide = not string.find(part.Name, "_Glow%d*$") and not string.find(part.Name, "_Leaf%d*$")
+			part.CanQuery = true
+			if string.find(part.Name, "_Glow%d*$") then
+				make("PointLight", { Color = part.Color, Range = 10, Brightness = 1.5 }, part)
+			end
+		end
+	end
+	return model
+end
+
+-- is this spot on your base or one of your islands, and clear of buildings?
+function L.spotFree(plot, rel, radius, skipBuilding)
+	local world = plot.Origin + rel
+	local fits = math.abs(rel.X) <= L.BASE_HALF - radius and math.abs(rel.Z) <= L.BASE_HALF - radius
+	for _, info in ipairs(plot.Expansions or {}) do
+		local flat = Vector3.new(world.X - info.Center.X, 0, world.Z - info.Center.Z)
+		if flat.Magnitude <= Config.ExpansionRadius - radius then
+			fits = true
+		end
+	end
+	if not fits then
+		return false, "Put it on your base or one of your islands."
+	end
+	local defaults = { Launch = L.LAUNCH_SPOT, Reactor = L.REACTOR_SPOT, Bank = L.BANK_SPOT, AirDefense = L.AIR_HQ_SPOT, Barracks = L.BARRACKS_SPOT, Depot = L.DEPOT_SPOT }
+	for other, otherRadius in pairs(L.MOVABLE) do
+		if other ~= skipBuilding then
+			local otherSpot = defaults[other] + L.off(plot, other)
+			if (rel - Vector3.new(otherSpot.X, 0, otherSpot.Z)).Magnitude < radius + otherRadius then
+				return false, "Too close to your " .. (Config.BuildingNames[other] or other) .. "."
+			end
+		end
+	end
+	return true
+end
+
+function L.buildDecor(plot, data, player)
+	if plot.DecorFolder then
+		plot.DecorFolder:Destroy()
+	end
+	plot.DecorFolder = make("Folder", { Name = "Decorations" }, plot.Folder)
+	for index, item in ipairs(data.Decor or {}) do
+		local info = Config.Decorations[item.Id]
+		if info then
+			local rel = Vector3.new(item.X, 0, item.Z)
+			local ground = plot.Origin.Y
+			for _, isle in ipairs(plot.Expansions or {}) do
+				local world = plot.Origin + rel
+				if Vector3.new(world.X - isle.Center.X, 0, world.Z - isle.Center.Z).Magnitude <= Config.ExpansionRadius then
+					ground = isle.Center.Y + 0.4
+				end
+			end
+			local cf = CFrame.new(Vector3.new(plot.Origin.X + item.X, ground, plot.Origin.Z + item.Z)) * CFrame.Angles(0, math.rad(item.R or 0), 0)
+			local model = L.decorModel(item.Id, cf, plot.DecorFolder)
+			local holder = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart")
+			if holder and player then
+				local prompt = make("ProximityPrompt", {
+					ActionText = "Pick up (refund)",
+					ObjectText = info.Name,
+					KeyCode = Enum.KeyCode.G,
+					HoldDuration = 0.8,
+					MaxActivationDistance = 10,
+					RequiresLineOfSight = false,
+				}, holder)
+				prompt.Triggered:Connect(function(who)
+					if who == player then
+						R.DecorRemote.OnServerInvoke(player, "Remove", index)
+					end
+				end)
+			end
+		end
+	end
+end
+
+R.DecorRemote.OnServerInvoke = function(player, action, id, position, rotation)
+	local plot = playerPlot[player]
+	local data = playerData[player]
+	if not plot or not data then
+		return false, "Still loading..."
+	end
+	data.Decor = data.Decor or {}
+	if action == "Remove" then
+		local item = type(id) == "number" and data.Decor[id]
+		if not item then
+			return false, "Nothing there."
+		end
+		table.remove(data.Decor, id)
+		local info = Config.Decorations[item.Id]
+		data.Uranium += info and info.Uranium or 0
+		L.buildDecor(plot, data, player)
+		refresh(player)
+		return true, "Picked up. Uranium refunded."
+	end
+	local info = type(id) == "string" and Config.Decorations[id]
+	if action ~= "Place" or not info or typeof(position) ~= "Vector3" then
+		return false, "Can't place that."
+	end
+	if #data.Decor >= Config.MaxDecorations then
+		return false, "You can place up to " .. Config.MaxDecorations .. " decorations."
+	end
+	if data.Uranium < info.Uranium then
+		return false, "Not enough uranium."
+	end
+	local rel = position - plot.Origin
+	rel = Vector3.new(math.floor(rel.X * 10 + 0.5) / 10, 0, math.floor(rel.Z * 10 + 0.5) / 10)
+	local ok, why = L.spotFree(plot, rel, info.Radius)
+	if not ok then
+		return false, why
+	end
+	local spin = type(rotation) == "number" and (math.floor(rotation / 15 + 0.5) * 15) % 360 or 0
+	data.Uranium -= info.Uranium
+	table.insert(data.Decor, { Id = id, X = rel.X, Z = rel.Z, R = spin })
+	L.buildDecor(plot, data, player)
+	refresh(player)
+	return true, info.Name .. " placed!"
+end
+
+---------------------------------------------------------------------------
+-- Armour: worn all the time, extra health for raids
+---------------------------------------------------------------------------
+-- body part each piece sits on, and the reference part size it was modelled for
+L.ARMOR_SLOTS = {
+	Helmet = { Part = "Head", Ref = Vector3.new(1.2, 1.2, 1.2) },
+	Chest = { Part = "UpperTorso", Ref = Vector3.new(2, 1.6, 1) },
+	ShoulderL = { Part = "LeftUpperArm", Ref = Vector3.new(1, 1.2, 1) },
+	ShoulderR = { Part = "RightUpperArm", Ref = Vector3.new(1, 1.2, 1) },
+}
+L.ARMOR_OFFSETS = { -- mesh centres relative to the body part (from blender/NewModels.blend)
+	Armor_Juggernaut_ChestMain = Vector3.new(0.0, 0.05, -0.005),
+	Armor_Juggernaut_ChestTrim = Vector3.new(0.0, 0.2025, -0.74),
+	Armor_Juggernaut_ChestVisor = Vector3.new(0.0, 0.5, -0.95),
+	Armor_Juggernaut_HelmetMain = Vector3.new(0.0, 0.05, -0.0),
+	Armor_Juggernaut_HelmetTrim = Vector3.new(0.0, 0.3125, -0.3325),
+	Armor_Juggernaut_HelmetVisor = Vector3.new(0.0, 0.12, -0.76),
+	Armor_Juggernaut_ShoulderLMain = Vector3.new(-0.05, 0.2426, 0.0),
+	Armor_Juggernaut_ShoulderLTrim = Vector3.new(-0.05, 0.635, -0.0),
+	Armor_Juggernaut_ShoulderRMain = Vector3.new(0.05, 0.2426, 0.0),
+	Armor_Juggernaut_ShoulderRTrim = Vector3.new(0.05, 0.635, -0.0),
+	Armor_Specter_ChestMain = Vector3.new(0.0, 0.05, -0.005),
+	Armor_Specter_ChestTrim = Vector3.new(0.0, 0.175, -0.67),
+	Armor_Specter_ChestVisor = Vector3.new(0.0, 0.0, -0.78),
+	Armor_Specter_HelmetMain = Vector3.new(-0.0, 0.02, 0.05),
+	Armor_Specter_HelmetTrim = Vector3.new(0.0, 0.66, -0.0),
+	Armor_Specter_HelmetVisor = Vector3.new(0.0, 0.1286, -0.2589),
+	Armor_Specter_ShoulderLMain = Vector3.new(-0.05, 0.35, -0.0),
+	Armor_Specter_ShoulderLTrim = Vector3.new(-0.05, 0.18, -0.0),
+	Armor_Specter_ShoulderLVisor = Vector3.new(-0.527, 0.25, -0.0),
+	Armor_Specter_ShoulderRMain = Vector3.new(0.05, 0.35, -0.0),
+	Armor_Specter_ShoulderRTrim = Vector3.new(0.05, 0.18, -0.0),
+	Armor_Specter_ShoulderRVisor = Vector3.new(0.527, 0.25, -0.0),
+	Armor_Titan_ChestMain = Vector3.new(0.0, 0.05, -0.005),
+	Armor_Titan_ChestTrim = Vector3.new(0.0, 0.1875, -0.695),
+	Armor_Titan_ChestVisor = Vector3.new(0.0, 0.25, -0.92),
+	Armor_Titan_HelmetMain = Vector3.new(0.0, 0.05, 0.0),
+	Armor_Titan_HelmetTrim = Vector3.new(0.0, 0.6525, -0.0),
+	Armor_Titan_HelmetVisor = Vector3.new(0.0, 0.0, -0.38),
+	Armor_Titan_ShoulderLMain = Vector3.new(-0.05, 0.2348, -0.0),
+	Armor_Titan_ShoulderLTrim = Vector3.new(-0.05, 0.4358, -0.0),
+	Armor_Titan_ShoulderLVisor = Vector3.new(-0.713, 0.25, -0.0),
+	Armor_Titan_ShoulderRMain = Vector3.new(0.05, 0.2348, -0.0),
+	Armor_Titan_ShoulderRTrim = Vector3.new(0.05, 0.4358, -0.0),
+	Armor_Titan_ShoulderRVisor = Vector3.new(0.713, 0.25, -0.0),
+	Armor_Trooper_ChestMain = Vector3.new(0.0, 0.05, -0.005),
+	Armor_Trooper_ChestTrim = Vector3.new(0.0, 0.2375, -0.685),
+	Armor_Trooper_HelmetMain = Vector3.new(0.0, 0.1, 0.0),
+	Armor_Trooper_HelmetTrim = Vector3.new(0.0, 0.08, -0.05),
+	Armor_Trooper_HelmetVisor = Vector3.new(0.0, 0.38, -0.78),
+	Armor_Trooper_ShoulderLMain = Vector3.new(-0.05, 0.35, -0.0),
+	Armor_Trooper_ShoulderLTrim = Vector3.new(-0.05, 0.18, -0.0),
+	Armor_Trooper_ShoulderRMain = Vector3.new(0.05, 0.35, -0.0),
+	Armor_Trooper_ShoulderRTrim = Vector3.new(0.05, 0.18, -0.0),
+	Armor_Vanguard_ChestMain = Vector3.new(0.0, 0.05, -0.005),
+	Armor_Vanguard_ChestTrim = Vector3.new(0.0, 0.5125, -0.685),
+	Armor_Vanguard_ChestVisor = Vector3.new(0.0, 0.3, -0.88),
+	Armor_Vanguard_HelmetMain = Vector3.new(0.0, 0.05, 0.02),
+	Armor_Vanguard_HelmetTrim = Vector3.new(0.0, 0.335, 0.05),
+	Armor_Vanguard_HelmetVisor = Vector3.new(0.0, 0.02, -0.36),
+	Armor_Vanguard_ShoulderLMain = Vector3.new(-0.05, 0.227, -0.0),
+	Armor_Vanguard_ShoulderLTrim = Vector3.new(-0.05, 0.18, -0.0),
+	Armor_Vanguard_ShoulderLVisor = Vector3.new(-0.62, 0.25, -0.0),
+	Armor_Vanguard_ShoulderRMain = Vector3.new(0.05, 0.227, -0.0),
+	Armor_Vanguard_ShoulderRTrim = Vector3.new(0.05, 0.18, -0.0),
+	Armor_Vanguard_ShoulderRVisor = Vector3.new(0.62, 0.25, -0.0),
+}
+
+function L.applyArmor(player, character)
+	character = character or player.Character
+	local data = playerData[player]
+	if not character or not data then
+		return
+	end
+	local old = character:FindFirstChild("Armor")
+	if old then
+		old:Destroy()
+	end
+	local id = Config.Armors[data.EquippedArmor] and data.EquippedArmor or "Recruit"
+	local level = data.Armors[id] or 0
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		local max = Config.ArmorHealth(id, level)
+		local ratio = humanoid.MaxHealth > 0 and humanoid.Health / humanoid.MaxHealth or 1
+		humanoid.MaxHealth = max
+		humanoid.Health = max * math.clamp(ratio, 0.05, 1)
+	end
+	if id == "Recruit" then
+		return
+	end
+	local armor = Config.Armors[id]
+	local folder = ReplicatedStorage:FindFirstChild("Models")
+	if not folder then
+		return
+	end
+	local holder = make("Folder", { Name = "Armor" }, character)
+	local prefix = "Armor_" .. id .. "_"
+	local looks = {
+		Main = { armor.Main, Enum.Material.Metal },
+		Trim = { armor.Trim, Enum.Material.Metal },
+		Visor = { armor.Visor, Enum.Material.Neon },
+	}
+	for _, template in ipairs(folder:GetDescendants()) do
+		if template:IsA("BasePart") and string.sub(template.Name, 1, #prefix) == prefix then
+			local rest = string.gsub(string.sub(template.Name, #prefix + 1), "%d+$", "")
+			local slotName, role
+			for _, r in ipairs({ "Main", "Trim", "Visor" }) do
+				if string.sub(rest, -#r) == r then
+					slotName, role = string.sub(rest, 1, #rest - #r), r
+				end
+			end
+			local slot = slotName and L.ARMOR_SLOTS[slotName]
+			local bodyPart = slot and character:FindFirstChild(slot.Part)
+			local offset = L.ARMOR_OFFSETS[template.Name]
+			if bodyPart and offset then
+				local scale = bodyPart.Size / slot.Ref
+				local piece = template:Clone()
+				for _, child in ipairs(piece:GetChildren()) do
+					if child:IsA("SurfaceAppearance") then
+						child:Destroy()
+					end
+				end
+				piece.Size = piece.Size * scale
+				piece.CFrame = bodyPart.CFrame * CFrame.new(offset * scale)
+				local look = looks[role]
+				if look then
+					piece.Color = look[1]
+					piece.Material = look[2]
+				end
+				weldTo(bodyPart, piece)
+				piece.CanTouch = false
+				piece.Parent = holder
+			end
+		end
+	end
+end
+
+R.ArmorRemote.OnServerInvoke = function(player, action, id)
+	local data = playerData[player]
+	local armor = type(id) == "string" and Config.Armors[id]
+	if not data or not armor then
+		return false, "Unknown armour."
+	end
+	if combatPlot[player] then
+		return false, "Not during a raid!"
+	end
+	local level = data.Armors[id]
+	if action == "Buy" then
+		if level then
+			return false, "You already own it."
+		end
+		if data.Cash < armor.Cash then
+			return false, "Not enough cash."
+		end
+		data.Cash -= armor.Cash
+		data.Armors[id] = 0
+		data.EquippedArmor = id
+	elseif action == "Upgrade" then
+		if not level then
+			return false, "Buy it first."
+		end
+		if level >= Config.ArmorMaxLevel then
+			return false, "Maxed out!"
+		end
+		local cost = Config.ArmorUpgradeCost(id, level)
+		if data.Cash < cost then
+			return false, "Not enough cash."
+		end
+		data.Cash -= cost
+		data.Armors[id] = level + 1
+	elseif action == "Equip" then
+		if not level then
+			return false, "Buy it first."
+		end
+		data.EquippedArmor = id
+	else
+		return false
+	end
+	L.applyArmor(player)
+	refresh(player)
+	return true, armor.Name .. (action == "Upgrade" and (" upgraded to Lv " .. data.Armors[id] .. "!") or " equipped!")
 end
 
 -- Move a building to a new spot on your base or one of your expansion islands
@@ -4284,6 +4859,12 @@ R.MoveBuildingRemote.OnServerInvoke = function(player, id, position)
 			end
 		end
 	end
+	for _, item in ipairs(data.Decor or {}) do
+		local info = Config.Decorations[item.Id]
+		if info and (rel - Vector3.new(item.X, 0, item.Z)).Magnitude < radius + info.Radius - 2 then
+			return false, "A decoration is in the way. Pick it up first (hold G)."
+		end
+	end
 	local offset = rel - defaults[id]
 	data.Layout = data.Layout or {}
 	data.Layout[id] = { X = offset.X, Z = offset.Z }
@@ -4311,6 +4892,7 @@ local function onPlayerAdded(player)
 	local plot = buildPlot(player, index, data)
 	playerPlot[player] = plot
 	L.setupPlot(player, plot, data)
+	L.buildDecor(plot, data, player)
 
 	makeLeaderstats(player)
 	if Config.StudioDemoBots and RunService:IsStudio() then

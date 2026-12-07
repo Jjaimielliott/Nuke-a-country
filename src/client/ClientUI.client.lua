@@ -429,7 +429,7 @@ end
 ---------------------------------------------------------------------------
 local shop = makeWindow("Shop", 730, 560)
 local tabs, pages = {}, {}
-local TAB_NAMES = { "UPGRADES", "WEAPONS", "TURRETS", "ARSENAL", "PACKS", "SKINS", "CLAN", "CODES" }
+local TAB_NAMES = { "UPGRADES", "WEAPONS", "ARMOR", "TURRETS", "ARSENAL", "DECOR", "PACKS", "SKINS", "CLAN", "CODES" }
 local function setTab(name)
 	for tabName, page in pairs(pages) do
 		page.Visible = tabName == name
@@ -437,7 +437,7 @@ local function setTab(name)
 	end
 end
 for i, name in ipairs(TAB_NAMES) do
-	tabs[name] = button({ Position = UDim2.fromOffset(12 + (i - 1) * 82, 12), Size = UDim2.fromOffset(78, 44), BackgroundColor3 = GREY, Text = name }, shop)
+	tabs[name] = button({ Position = UDim2.fromOffset(10 + (i - 1) * 65, 12), Size = UDim2.fromOffset(62, 44), BackgroundColor3 = GREY, Text = name }, shop)
 	tabs[name].Activated:Connect(function()
 		setTab(name)
 	end)
@@ -568,11 +568,12 @@ end
 local openPickerLater -- set once the picker exists
 local arsenalList = list(pages.ARSENAL, UDim2.fromOffset(14, 0), UDim2.new(1, -28, 1, -14))
 local arsenalRows = {}
+R.DEPOT_IDS = { Airstrike = true, Barrage = true, Hannibal = true }
 for order, id in ipairs(Config.SpecialOrder) do
 	local spec = Config.Specials[id]
 	local product = Config.Products[id]
 	local _, title, desc, robuxButton, useButton = makeRow(arsenalList, order, 2)
-	desc.Text = spec.Desc .. " Also fire it from your Weapons Depot."
+	desc.Text = spec.Desc .. (R.DEPOT_IDS[id] and " Also fire it from your Weapons Depot." or "")
 	robuxButton.BackgroundColor3 = ROBUX
 	robuxButton.Text = "R$ " .. product.Price
 	useButton.BackgroundColor3 = Color3.fromRGB(230, 90, 60)
@@ -592,6 +593,121 @@ for order, id in ipairs(Config.SpecialOrder) do
 			openPickerLater(id)
 		end
 	end)
+end
+
+
+-- ARMOR (cash: buy, upgrade, equip; extra health in raids)
+do
+	R.ArmorRemote = remote("Armor")
+	local armorList = list(pages.ARMOR, UDim2.fromOffset(14, 0), UDim2.new(1, -28, 1, -14))
+	local armorRows = {}
+	for order, id in ipairs(Config.ArmorOrder) do
+		local armor = Config.Armors[id]
+		local row, title, desc, actionButton, equipButton = makeRow(armorList, order, 2)
+		local looks = {}
+		local names = {}
+		for _, piece in ipairs({ "Helmet", "Chest", "ShoulderL", "ShoulderR" }) do
+			for _, role in ipairs({ "Main", "Trim", "Visor" }) do
+				table.insert(names, "Armor_" .. id .. "_" .. piece .. role)
+				looks[piece .. role] = { role == "Main" and armor.Main or (role == "Trim" and armor.Trim or armor.Visor), role == "Visor" and Enum.Material.Neon or Enum.Material.Metal }
+			end
+		end
+		addPreview(row, title, desc, names, looks, 275)
+		title.TextColor3 = armor.Visor
+		armorRows[id] = { Title = title, Desc = desc, Action = actionButton, Equip = equipButton }
+		actionButton.Activated:Connect(function()
+			local owned = state and state.Armors and state.Armors[id]
+			local ok, message = R.ArmorRemote:InvokeServer(owned and "Upgrade" or "Buy", id)
+			if message then
+				toast(message, 2, ok and armor.Visor or nil)
+			end
+		end)
+		equipButton.Activated:Connect(function()
+			local ok, message = R.ArmorRemote:InvokeServer("Equip", id)
+			if message then
+				toast(message, 2, ok and armor.Visor or nil)
+			end
+		end)
+	end
+	R.refreshArmor = function()
+		for id, row in pairs(armorRows) do
+			local armor = Config.Armors[id]
+			local level = state.Armors and state.Armors[id]
+			local hp = math.floor(Config.ArmorHealth(id, level or 0))
+			row.Desc.Text = string.format("%d max health in raids%s", hp, level and "" or ("  •  costs $" .. Config.Format(armor.Cash)))
+			if level then
+				row.Title.Text = string.format("%s  (Lv %d/%d)", armor.Name, level, Config.ArmorMaxLevel)
+				if level >= Config.ArmorMaxLevel then
+					row.Action.Text = "MAX"
+					row.Action.BackgroundColor3 = GREY
+				else
+					local cost = Config.ArmorUpgradeCost(id, level)
+					row.Action.Text = "UP $" .. Config.Format(cost)
+					row.Action.BackgroundColor3 = state.Cash >= cost and GREEN or GREY
+				end
+				local equipped = state.EquippedArmor == id
+				row.Equip.Text = equipped and "WEARING" or "WEAR"
+				row.Equip.BackgroundColor3 = equipped and GOLD or Color3.fromRGB(80, 160, 230)
+				row.Equip.Visible = true
+			else
+				row.Title.Text = armor.Name
+				row.Action.Text = "BUY $" .. Config.Format(armor.Cash)
+				row.Action.BackgroundColor3 = state.Cash >= armor.Cash and GREEN or GREY
+				row.Equip.Visible = false
+			end
+		end
+	end
+end
+
+-- DECOR (uranium: pick one, then click on your base to place it; hold G on it to pick it up)
+do
+	local decorList = list(pages.DECOR, UDim2.fromOffset(14, 40), UDim2.new(1, -28, 1, -54))
+	local decorCount = text({ Position = UDim2.fromOffset(24, 4), Size = UDim2.new(1, -48, 0, 30), Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = LIME }, pages.DECOR)
+	local folder = ReplicatedStorage:FindFirstChild("Models")
+	local decorButtons = {}
+	for order, id in ipairs(Config.DecorOrder) do
+		local info = Config.Decorations[id]
+		local row, title, desc, placeButton = makeRow(decorList, order, 1)
+		local names = {}
+		local prefix = "Decor_" .. id .. "_"
+		for _, item in ipairs(folder and folder:GetDescendants() or {}) do
+			if item:IsA("BasePart") and string.sub(item.Name, 1, #prefix) == prefix then
+				table.insert(names, item.Name)
+			end
+		end
+		addPreview(row, title, desc, names, {
+			Body = { Color3.fromRGB(200, 200, 205), Enum.Material.Concrete },
+			Trim = { Color3.fromRGB(230, 140, 40), Enum.Material.Metal },
+			Dark = { Color3.fromRGB(45, 40, 36), Enum.Material.Metal },
+			Glow = { Color3.fromRGB(80, 220, 255), Enum.Material.Neon },
+			Leaf = { Color3.fromRGB(70, 140, 60), Enum.Material.Grass },
+			Wood = { Color3.fromRGB(120, 84, 52), Enum.Material.Wood },
+			Water = { Color3.fromRGB(60, 150, 220), Enum.Material.Glass },
+			Flower = { Color3.fromRGB(235, 80, 120), Enum.Material.SmoothPlastic },
+			Stone = { Color3.fromRGB(150, 150, 140), Enum.Material.Slate },
+			Gold = { Color3.fromRGB(230, 185, 70), Enum.Material.Metal },
+		}, 165)
+		title.Text = info.Name
+		desc.Text = "☢ " .. Config.Format(info.Uranium) .. "  •  click to place, R to turn"
+		decorButtons[id] = placeButton
+		placeButton.Text = "PLACE"
+		placeButton.Activated:Connect(function()
+			if (state.Uranium or 0) < info.Uranium then
+				toast("Not enough uranium.", 2)
+				return
+			end
+			shop.Visible = false
+			if R.StartDecorPlace then
+				R.StartDecorPlace(id)
+			end
+		end)
+	end
+	R.refreshDecor = function()
+		decorCount.Text = string.format("Decorations: %d / %d   •   Hold G on one to pick it up (full refund)", #(state.Decor or {}), Config.MaxDecorations)
+		for id, b in pairs(decorButtons) do
+			b.BackgroundColor3 = (state.Uranium or 0) >= Config.Decorations[id].Uranium and GREEN or GREY
+		end
+	end
 end
 
 -- GEMS (Robux packs, spins)
@@ -1213,7 +1329,7 @@ local function refreshSkills()
 			node.Uranium.BackgroundColor3 = GREY
 			node.Gem.BackgroundColor3 = GREY
 			node.Stroke.Color = GOLD
-		elseif id == "Salvo" and level + 2 > (state.MaxStations or 1) then
+		elseif id == "Salvo" and level < 4 and level + 2 > (state.MaxStations or 1) then
 			node.Desc.Text = "🔒 Reach Rank " .. ((level + 1) * 5) .. " for another station"
 			node.Uranium.Text = "RANK " .. ((level + 1) * 5)
 			node.Gem.Text = "-"
@@ -1239,6 +1355,11 @@ local function refreshSkills()
 			node.Uranium.BackgroundColor3 = state.Cash >= cost and LIME or GREY
 			node.Gem.BackgroundColor3 = ROBUX
 			node.Stroke.Color = LIME
+			if skill.RobuxOnly then
+				node.Uranium.Text = "ROBUX ONLY"
+				node.Uranium.BackgroundColor3 = GREY
+				node.Stroke.Color = ROBUX
+			end
 		end
 	end
 end
@@ -1723,6 +1844,12 @@ local function refresh()
 		end
 	end
 
+	if R.refreshArmor then
+		R.refreshArmor()
+	end
+	if R.refreshDecor then
+		R.refreshDecor()
+	end
 	for id, row in pairs(weaponRows) do
 		local weapon = Config.Weapons[id]
 		local level = state.Weapons and state.Weapons[id]
@@ -2473,10 +2600,12 @@ do
 	end
 	R.MoveModeRemote = remote("MoveMode")
 	R.MoveBuildingRemote = remote("MoveBuilding")
-	R.MoveModeRemote.OnClientEvent:Connect(function(id, radius)
-		moving = { Id = id, Radius = radius }
+	local decorRotation = 0
+	local function startMode(id, radius, label, decor)
+		moving = { Id = id, Radius = radius, Decor = decor }
 		ghost.Size = Vector3.new(0.4, radius * 2, radius * 2)
-		moveBanner.Text = "Click where to put your " .. (Config.BuildingNames[id] or id) .. "  •  Right-click: cancel"
+		ghost.Color = decor and Color3.fromRGB(120, 255, 140) or Color3.fromRGB(80, 160, 255)
+		moveBanner.Text = label
 		moveBanner.Visible = true
 		if stepper then
 			stepper:Disconnect()
@@ -2491,17 +2620,35 @@ do
 			local result = workspace:Raycast(ray.Origin, ray.Direction * 1500, params)
 			if result then
 				spot = Vector3.new(result.Position.X, 0, result.Position.Z)
-				ghost.CFrame = CFrame.new(spot + Vector3.new(0, 0.5, 0)) * CFrame.Angles(0, 0, math.rad(90))
+				ghost.CFrame = CFrame.new(Vector3.new(spot.X, result.Position.Y + 0.3, spot.Z)) * CFrame.Angles(0, 0, math.rad(90))
 				ghost.Transparency = 0.5
 			end
 		end)
+	end
+	R.MoveModeRemote.OnClientEvent:Connect(function(id, radius)
+		startMode(id, radius, "Click where to put your " .. (Config.BuildingNames[id] or id) .. "  •  Right-click: cancel")
 	end)
+	R.DecorRemote = remote("Decor")
+	R.StartDecorPlace = function(id)
+		local info = Config.Decorations[id]
+		startMode(id, info.Radius, "Click to place " .. info.Name .. " (☢ " .. Config.Format(info.Uranium) .. ")  •  R: turn  •  Right-click: done", true)
+	end
 	UserInputService.InputBegan:Connect(function(input, processed)
 		if not moving or processed then
 			return
 		end
 		if input.KeyCode == Enum.KeyCode.Escape or input.UserInputType == Enum.UserInputType.MouseButton2 then
 			stopMoving()
+		elseif moving.Decor and input.KeyCode == Enum.KeyCode.R then
+			decorRotation = (decorRotation + 45) % 360
+			toast("Turned to " .. decorRotation .. "°", 1)
+		elseif moving.Decor and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) and spot then
+			-- keep placing until right-click / Esc
+			local ok, message = R.DecorRemote:InvokeServer("Place", moving.Id, spot, decorRotation)
+			toast(message or (ok and "Placed!" or "Can't put it there."), 1.5)
+			if ok and (state.Uranium or 0) < Config.Decorations[moving.Id].Uranium then
+				stopMoving()
+			end
 		elseif (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) and spot then
 			local id = moving.Id
 			local ok, message = R.MoveBuildingRemote:InvokeServer(id, spot)

@@ -151,16 +151,19 @@ Config.BuildingNames = {
 -- Nuke Skill Tree (paid with cash, or gems). Cash cost = BaseCost x SkillCashScale x Growth^(level x 1.6). Grid = where the node sits
 -- in the tree window (column, row). Requires = { { node, level } ... }
 ---------------------------------------------------------------------------
-Config.SkillOrder = { "Yield", "Radius", "Demolition", "Reload", "Salvo", "Speed", "Stealth", "AutoLaunch" }
+Config.SkillOrder = { "Yield", "Radius", "Demolition", "Reload", "Salvo", "Speed", "Stealth", "AutoLaunch", "Cluster" }
+Config.SkillMax = 30
 Config.Skills = {
-	Yield = { Name = "Warhead Yield", Desc = "+50% cash per nuke.", Max = 25, BaseCost = 20, Growth = 1.45, Grid = Vector2.new(2, 1), Requires = {} },
-	Radius = { Name = "Blast Radius", Desc = "Bigger blast: flattens more of their city.", Max = 10, BaseCost = 60, Growth = 1.6, Grid = Vector2.new(1, 2), Requires = { { "Yield", 2 } } },
-	Demolition = { Name = "Demolition", Desc = "+25% damage to enemy buildings.", Max = 8, BaseCost = 150, Growth = 1.7, Grid = Vector2.new(1, 3), Requires = { { "Radius", 3 } } },
-	Reload = { Name = "Reload Speed", Desc = "Launch 6% faster.", Max = 15, BaseCost = 40, Growth = 1.5, Grid = Vector2.new(2, 2), Requires = { { "Yield", 1 } } },
-	Salvo = { Name = "Salvo", Desc = "+1 nuke per launch (up to 5).", Max = 4, BaseCost = 300, Growth = 3, Grid = Vector2.new(2, 3), Requires = { { "Reload", 3 } } },
-	Speed = { Name = "Missile Speed", Desc = "Nukes fly 10% faster.", Max = 10, BaseCost = 80, Growth = 1.55, Grid = Vector2.new(2, 4), Requires = { { "Salvo", 1 } } },
-	Stealth = { Name = "Stealth Coating", Desc = "+2 Nuke Level each: harder to shoot down.", Max = 10, BaseCost = 120, Growth = 1.6, Grid = Vector2.new(3, 2), Requires = { { "Yield", 3 } } },
+	Yield = { Name = "Warhead Yield", Desc = "+50% cash per nuke.", Max = 30, BaseCost = 20, Growth = 1.45, Grid = Vector2.new(2, 1), Requires = {} },
+	Radius = { Name = "Blast Radius", Desc = "Bigger blast: flattens more of their city.", Max = 30, BaseCost = 60, Growth = 1.6, Grid = Vector2.new(1, 2), Requires = { { "Yield", 2 } } },
+	Demolition = { Name = "Demolition", Desc = "+25% damage to enemy buildings.", Max = 30, BaseCost = 150, Growth = 1.7, Grid = Vector2.new(1, 3), Requires = { { "Radius", 3 } } },
+	Reload = { Name = "Reload Speed", Desc = "Launch 6% faster.", Max = 30, BaseCost = 40, Growth = 1.5, Grid = Vector2.new(2, 2), Requires = { { "Yield", 1 } } },
+	Salvo = { Name = "Salvo", Desc = "+1 launch pad (up to 5), then +1 nuke every 6 levels.", Max = 30, BaseCost = 300, Growth = 3, Grid = Vector2.new(2, 3), Requires = { { "Reload", 3 } } },
+	Speed = { Name = "Missile Speed", Desc = "Nukes fly faster.", Max = 30, BaseCost = 80, Growth = 1.55, Grid = Vector2.new(2, 4), Requires = { { "Salvo", 1 } } },
+	Stealth = { Name = "Stealth Coating", Desc = "+2 Nuke Level each: harder to shoot down.", Max = 30, BaseCost = 120, Growth = 1.6, Grid = Vector2.new(3, 2), Requires = { { "Yield", 3 } } },
 	AutoLaunch = { Name = "Auto-Launcher", Desc = "Fires for you, even AFK. Kept after rebirth.", Max = 1, BaseCost = 800, Growth = 1, Grid = Vector2.new(3, 3), Requires = { { "Reload", 5 } } },
+	-- Robux only: every nuke bursts into cluster bomblets around where it lands
+	Cluster = { Name = "Cluster Bombs", Desc = "ROBUX ONLY. Each nuke splits into +1 bomblet (+15% cash each).", Max = 30, BaseCost = 400, Growth = 1.5, Grid = Vector2.new(3, 4), Requires = {}, RobuxOnly = true },
 }
 
 -- Enemy airship event
@@ -188,6 +191,28 @@ Config.Airship = {
 -- Models: Weapon_<Id>_<Body|Trim|Dark|Glow> in ReplicatedStorage > Models.
 -- To add a gun: add it to WeaponOrder and Weapons, then model it in Blender.
 ---------------------------------------------------------------------------
+-- Magazine size and reload time (seconds) by weapon class. Melee never reloads.
+Config.ClassAmmo = {
+	["Auto Rifle"] = { 32, 1.6 },
+	["Hand Cannon"] = { 8, 1.8 },
+	SMG = { 40, 1.4 },
+	["Pulse Rifle"] = { 30, 1.7 },
+	Shotgun = { 6, 2.2 },
+	["Sniper Rifle"] = { 5, 2.4 },
+	["Grenade Launcher"] = { 1, 1.6 },
+	["Machine Gun"] = { 100, 3.2 },
+	["Drum Launcher"] = { 8, 2.6 },
+	["Rocket Launcher"] = { 2, 2.8 },
+}
+function Config.WeaponAmmo(id)
+	local weapon = Config.Weapons[id]
+	local ammo = weapon and not weapon.Melee and Config.ClassAmmo[weapon.Class]
+	if not ammo then
+		return nil
+	end
+	return weapon.Mag or ammo[1], weapon.ReloadTime or ammo[2]
+end
+
 Config.WeaponSlots = { "Primary", "Special", "Heavy", "Melee" }
 Config.WeaponSlotKeys = { "1", "2", "3", "4 / V" }
 Config.WeaponOrder = {
@@ -311,10 +336,15 @@ end
 ---------------------------------------------------------------------------
 -- Special weapons: Robux only (also from codes and the wheel)
 ---------------------------------------------------------------------------
-Config.SpecialOrder = { "Airstrike", "Barrage", "Hannibal" }
+Config.SpecialOrder = { "Airstrike", "Barrage", "Wolfpack", "NovaBomb", "Satellite", "HaloRing", "BloodMoon", "Hannibal" }
 Config.Specials = {
 	Airstrike = { Name = "Airstrike", Icon = "✈", Desc = "3 jets bomb a target.", Hits = 3, SelfPayout = 10 },
 	Barrage = { Name = "Nuclear Barrage", Icon = "☄", Desc = "10 nukes rain down on one target.", Hits = 10, SelfPayout = 40 },
+	Wolfpack = { Name = "Wolfpack Rounds", Icon = "🐺", Desc = "A rocket splits into 8 hunter missiles over their city.", Hits = 8, SelfPayout = 45, Color = Color3.fromRGB(255, 120, 40) },
+	NovaBomb = { Name = "Nova Bomb", Icon = "🌌", Desc = "A slow void orb that collapses into a giant purple blast.", Hits = 1, SelfPayout = 70, Color = Color3.fromRGB(170, 70, 255), RadiusScale = 2.5 },
+	Satellite = { Name = "Orbital Laser", Icon = "🛰", Desc = "A satellite burns a line of lasers across their city.", Hits = 6, SelfPayout = 60, Color = Color3.fromRGB(80, 220, 255) },
+	HaloRing = { Name = "Halo Ring", Icon = "💫", Desc = "A giant ring slams down and blasts all around it.", Hits = 8, SelfPayout = 80, Color = Color3.fromRGB(120, 200, 255) },
+	BloodMoon = { Name = "Berserk Blood Moon", Icon = "🌕", Desc = "The sky turns red and a blood moon rains meteors.", Hits = 14, SelfPayout = 100, Color = Color3.fromRGB(220, 30, 40) },
 	Hannibal = {
 		Name = "Hannibal Directive",
 		Icon = "☢",
@@ -330,10 +360,15 @@ Config.Specials = {
 -- (your game > Monetization > Developer Products) and paste the IDs here.
 -- Id = 0 means "not set up yet".
 ---------------------------------------------------------------------------
-Config.ProductOrder = { "Airstrike", "Barrage", "Hannibal", "SafeRebirth", "CashSmall", "CashMedium", "CashLarge", "Spins3", "Spins10", "Revenge" }
+Config.ProductOrder = { "Airstrike", "Barrage", "Wolfpack", "NovaBomb", "Satellite", "HaloRing", "BloodMoon", "Hannibal", "SafeRebirth", "CashSmall", "CashMedium", "CashLarge", "Spins3", "Spins10", "Revenge" }
 Config.Products = {
 	Airstrike = { Id = 0, Name = "3x Airstrike", Price = 49, Grant = { Airstrike = 3 } },
 	Barrage = { Id = 0, Name = "Nuclear Barrage", Price = 99, Grant = { Barrage = 1 } },
+	Wolfpack = { Id = 0, Name = "Wolfpack Rounds", Price = 99, Grant = { Wolfpack = 1 } },
+	NovaBomb = { Id = 0, Name = "Nova Bomb", Price = 149, Grant = { NovaBomb = 1 } },
+	Satellite = { Id = 0, Name = "Orbital Laser", Price = 149, Grant = { Satellite = 1 } },
+	HaloRing = { Id = 0, Name = "Halo Ring", Price = 199, Grant = { HaloRing = 1 } },
+	BloodMoon = { Id = 0, Name = "Berserk Blood Moon", Price = 249, Grant = { BloodMoon = 1 } },
 	Hannibal = { Id = 0, Name = "Hannibal Directive", Price = 249, Grant = { Hannibal = 1 } },
 	UraniumCrate = { Id = 0, Name = "Uranium Crate", Price = 25, Desc = "Gives cash (uranium is gone).", CashPayouts = 10 },
 	SafeRebirth = { Id = 0, Name = "Safe Rebirth", Price = 199, Desc = "Rebirth and KEEP your cash, upgrades and skills.", SafeRebirth = true },
@@ -423,6 +458,50 @@ Config.Floors = {
 	MetalPlate = { Name = "Metal Plate", Rarity = "Legendary", Ground = Color3.fromRGB(110, 115, 125), Material = Enum.Material.DiamondPlate, Uranium = 5000, RobuxTier = 3 },
 	LavaRock = { Name = "Lava Rock", Rarity = "Legendary", Ground = Color3.fromRGB(70, 45, 40), Material = Enum.Material.CrackedLava, Uranium = 8000, RobuxTier = 3 },
 }
+
+---------------------------------------------------------------------------
+-- Decorations: place them anywhere on your base and islands (DECOR in the shop).
+-- Models: Decor_<Id>_<Body|Trim|Dark|Glow|Leaf>. Paid with uranium.
+---------------------------------------------------------------------------
+Config.MaxDecorations = 60
+Config.DecorOrder = { "Bush", "PineTree", "PalmTree", "FlowerBed", "Bench", "StreetLamp", "Flag", "Fountain", "Statue", "NeonSign", "Dish", "Crystal" }
+Config.Decorations = {
+	Bush = { Name = "Bush", Uranium = 20, Radius = 2 },
+	PineTree = { Name = "Pine Tree", Uranium = 40, Radius = 3 },
+	PalmTree = { Name = "Palm Tree", Uranium = 60, Radius = 3 },
+	FlowerBed = { Name = "Flower Bed", Uranium = 50, Radius = 3 },
+	Bench = { Name = "Bench", Uranium = 40, Radius = 3 },
+	StreetLamp = { Name = "Street Lamp", Uranium = 70, Radius = 1.5 },
+	Flag = { Name = "Flag", Uranium = 80, Radius = 2 },
+	Fountain = { Name = "Fountain", Uranium = 300, Radius = 6 },
+	Statue = { Name = "Soldier Statue", Uranium = 500, Radius = 4 },
+	NeonSign = { Name = "Neon Sign", Uranium = 400, Radius = 4 },
+	Dish = { Name = "Satellite Dish", Uranium = 600, Radius = 5 },
+	Crystal = { Name = "Energy Crystal", Uranium = 1200, Radius = 3 },
+}
+
+---------------------------------------------------------------------------
+-- Armour: worn all the time, gives extra health for raids. Upgrade to Lv 20.
+-- Models: Armor_<Id>_<Helmet|Chest|ShoulderL|ShoulderR> (+ Glow for visors).
+---------------------------------------------------------------------------
+Config.ArmorMaxLevel = 20
+Config.ArmorOrder = { "Recruit", "Trooper", "Vanguard", "Specter", "Juggernaut", "Titan" }
+Config.Armors = {
+	Recruit = { Name = "Recruit Fatigues", Health = 0, Cash = 0, Main = Color3.fromRGB(90, 100, 70), Trim = Color3.fromRGB(60, 65, 50), Visor = Color3.fromRGB(255, 180, 60) },
+	Trooper = { Name = "Trooper Kit", Health = 40, Cash = 50e3, Main = Color3.fromRGB(85, 95, 75), Trim = Color3.fromRGB(45, 48, 44), Visor = Color3.fromRGB(255, 170, 40) },
+	Vanguard = { Name = "Vanguard Plate", Health = 90, Cash = 5e6, Main = Color3.fromRGB(70, 90, 140), Trim = Color3.fromRGB(200, 205, 215), Visor = Color3.fromRGB(80, 200, 255) },
+	Specter = { Name = "Specter Suit", Health = 150, Cash = 500e6, Main = Color3.fromRGB(30, 32, 38), Trim = Color3.fromRGB(70, 75, 85), Visor = Color3.fromRGB(170, 90, 255) },
+	Juggernaut = { Name = "Juggernaut Shell", Health = 260, Cash = 50e9, Main = Color3.fromRGB(110, 40, 35), Trim = Color3.fromRGB(40, 40, 42), Visor = Color3.fromRGB(255, 60, 40) },
+	Titan = { Name = "Titan Aurum", Health = 400, Cash = 5e12, Main = Color3.fromRGB(215, 170, 60), Trim = Color3.fromRGB(240, 235, 220), Visor = Color3.fromRGB(120, 255, 230) },
+}
+function Config.ArmorHealth(id, level)
+	local armor = Config.Armors[id] or Config.Armors.Recruit
+	return 100 + armor.Health * (1 + 0.1 * (level or 0))
+end
+function Config.ArmorUpgradeCost(id, level)
+	local base = math.max(Config.Armors[id].Cash, 20e3)
+	return math.floor(base * 0.4 * (1.7 ^ level))
+end
 
 -- Raids: when you land, the boat fights their anti-troop turrets and soldiers.
 -- Stronger boat = it wrecks their turrets and you land at full health.
@@ -530,6 +609,9 @@ function Config.DefaultData()
 		JetSkins = { Classic = true },
 		EquippedJet = "Classic",
 		Floors = { Default = true },
+		Decor = {}, -- { { Id, X, Z, R } } placed decorations (offset from your island centre)
+		Armors = { Recruit = 0 }, -- owned armour and its level
+		EquippedArmor = "Recruit",
 		Layout = {}, -- [building] = { X, Z } offset after moving it
 		EquippedFloor = "Default",
 		EquippedTurret = "Bulwark",
@@ -588,12 +670,19 @@ function Config.SkillUnlocked(data, id)
 	return true
 end
 
+-- launch pads (max 5)
 function Config.SiloCount(data)
-	return 1 + data.Skills.Salvo
+	return 1 + math.min(data.Skills.Salvo, 4)
+end
+
+-- nukes per launch: one per pad, +1 every 6 Salvo levels after the 5th pad
+function Config.NukesPerLaunch(data)
+	return Config.SiloCount(data) + math.floor(math.max(0, data.Skills.Salvo - 4) / 6)
 end
 
 function Config.BlastRadius(data)
-	return 30 + 6 * data.Skills.Radius
+	local r = data.Skills.Radius
+	return 30 + 6 * math.min(r, 10) + 2 * math.max(0, r - 10)
 end
 
 function Config.BuildingDamageMultiplier(data)
@@ -601,7 +690,8 @@ function Config.BuildingDamageMultiplier(data)
 end
 
 function Config.FlightTimeMultiplier(data)
-	return 0.9 ^ data.Skills.Speed
+	local speed = data.Skills.Speed
+	return (0.9 ^ math.min(speed, 10)) * (0.97 ^ math.max(0, speed - 10))
 end
 
 function Config.StealthReduction(data)
@@ -639,12 +729,14 @@ function Config.ReactorBase(level)
 	if level <= 0 then
 		return 0
 	end
-	return 2 * (1.73 ^ level)
+	return 2.2 * (1.76 ^ level) -- grows a bit faster than its cost (x1.75), so it pays off more and more
 end
 
--- One nuke = your country's value plus ~25 seconds of Reactor output, times your multipliers
+-- One nuke = your country's value plus ~30 seconds of Reactor output, times your multipliers.
+-- Everything else (airships, quests, daily rewards, war prizes) is paid in "payouts",
+-- so it all scales with your Reactor too.
 function Config.Payout(data)
-	local base = Config.Country(data).Value * Config.PayoutScale + Config.ReactorBase(data.Upgrades.Reactor) * 25
+	local base = Config.Country(data).Value * Config.PayoutScale + Config.ReactorBase(data.Upgrades.Reactor) * 30
 	return math.floor(base * Config.Multiplier(data))
 end
 

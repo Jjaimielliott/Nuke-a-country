@@ -15,6 +15,7 @@ local HitMarker = Remotes:WaitForChild("HitMarker")
 local ReturnHomeRemote = Remotes:WaitForChild("ReturnHome")
 local StateUpdate = Remotes:WaitForChild("StateUpdate")
 local SlotRemote = Remotes:WaitForChild("Slot")
+local PoseRemote = Remotes:WaitForChild("Pose")
 
 local loadout = { "Ranger", "", "", "CombatKnife" } -- Primary, Special, Heavy, Melee
 local weaponLevels = { Ranger = 0, CombatKnife = 0 }
@@ -55,6 +56,8 @@ local momentum = nil -- horizontal velocity kept after a slide-jump
 local momentumStart = 0
 local recoil = 0
 local swing = 0 -- melee swing animation, 1 = mid-swing
+local ammo = {} -- [weaponId] = rounds left in the magazine
+local reloadStart, reloadEnd, reloadWeapon = 0, 0, nil -- current reload (R, or when the mag runs dry)
 local viewmodel = nil
 local muzzleFlash = nil
 local refreshArmed -- defined below
@@ -139,7 +142,7 @@ local hint = make("TextLabel", {
 	TextScaled = true,
 	TextColor3 = Color3.fromRGB(230, 230, 230),
 	TextStrokeTransparency = 0.4,
-	Text = "Click: shoot  •  1-4: weapons (V / F melee)  •  Shift: sprint  •  C / Ctrl: slide  •  H: return home",
+	Text = "Click: shoot  •  1-4: weapons (V / F melee)  •  Shift: sprint  •  C / Ctrl: slide  •  R: reload  •  H: return home",
 }, gui)
 
 local weaponLabel = make("TextLabel", {
@@ -301,8 +304,44 @@ local function getCharacter()
 end
 
 local function endSlide()
+	if sliding then
+		PoseRemote:FireServer("Slide", false)
+	end
 	sliding = false
 	slideReadyAt = os.clock() + 0.35
+end
+
+-- Reloading
+local function roundsLeft(id)
+	local mag = Config.WeaponAmmo(id)
+	if not mag then
+		return nil
+	end
+	if ammo[id] == nil then
+		ammo[id] = mag
+	end
+	return ammo[id], mag
+end
+local function reloading()
+	return reloadWeapon ~= nil and os.clock() < reloadEnd
+end
+local function startReload()
+	local id = currentWeapon()
+	local left, mag = roundsLeft(id)
+	if not left or left >= mag or reloading() then
+		return
+	end
+	local _, time = Config.WeaponAmmo(id)
+	reloadWeapon = id
+	reloadStart = os.clock()
+	reloadEnd = reloadStart + time
+	PoseRemote:FireServer("Reload", time)
+	task.delay(time, function()
+		if reloadWeapon == id and os.clock() >= reloadEnd - 0.05 then
+			ammo[id] = mag
+			reloadWeapon = nil
+		end
+	end)
 end
 
 local function enterCombat(mode)
@@ -368,7 +407,23 @@ onCombatChanged()
 ---------------------------------------------------------------------------
 local function shoot()
 	local camera = workspace.CurrentCamera
-	local _, weapon = currentWeapon()
+	local weaponId, weapon = currentWeapon()
+	if not weapon.Melee then
+		local left = roundsLeft(weaponId)
+		if reloading() then
+			return
+		end
+		if left and left <= 0 then
+			startReload()
+			return
+		end
+		if left then
+			ammo[weaponId] = left - 1
+			if left - 1 <= 0 then
+				task.delay(weapon.FireRate, startReload) -- auto-reload once the mag is empty
+			end
+		end
+	end
 	if weapon.Melee then
 		-- lunge where you're looking, then swing
 		local _, humanoid, root = getCharacter()
@@ -438,6 +493,7 @@ local function trySlide()
 		return
 	end
 	sliding = true
+	PoseRemote:FireServer("Slide", true)
 	slideStart = os.clock()
 	slideDir = humanoid.MoveDirection.Unit
 	slideSpeed = Config.SlideSpeed
@@ -484,6 +540,7 @@ end
 
 local function setSlot(newSlot)
 	slot = newSlot
+	reloadWeapon = nil -- swapping cancels a reload
 	SlotRemote:FireServer(slot, armed())
 	if onWeaponChanged then
 		onWeaponChanged()
@@ -533,6 +590,9 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	elseif not processed and (input.KeyCode == Enum.KeyCode.C or input.KeyCode == Enum.KeyCode.LeftControl) then
 		trySlide()
 		return
+	elseif not processed and input.KeyCode == Enum.KeyCode.R and armed() then
+		startReload()
+		return
 	end
 	if not combat then
 		if input.UserInputType == Enum.UserInputType.MouseButton1 and not processed and armed() then
@@ -577,6 +637,11 @@ do
 	local slideButton = moveButton("SLIDE (C)", UDim2.new(1, -16, 1, -134), Color3.fromRGB(60, 120, 200))
 	local sprintButton = moveButton("SPRINT (⇧)", UDim2.new(1, -16, 1, -84), Color3.fromRGB(60, 160, 90))
 	slideButton.Activated:Connect(trySlide)
+	local reloadButton = moveButton("RELOAD (R)", UDim2.new(1, -16, 1, -184), Color3.fromRGB(200, 140, 40))
+	reloadButton.Activated:Connect(startReload)
+	RunService.Heartbeat:Connect(function()
+		reloadButton.Visible = armed() and Config.WeaponAmmo((currentWeapon())) ~= nil
+	end)
 	sprintButton.Activated:Connect(function()
 		sprinting = not sprinting
 		sprintButton.BackgroundTransparency = sprinting and 0 or 0.25
@@ -668,7 +733,12 @@ end
 
 RunService.RenderStepped:Connect(function(dt)
 	local weaponId, weapon = currentWeapon()
-	weaponLabel.Text = string.format("%s Lv %d  [%d %s]", weapon.Name, weaponLevels[weaponId] or 0, slot, Config.WeaponSlots[slot] or "")
+	local left, mag = roundsLeft(weaponId)
+	local ammoText = ""
+	if left then
+		ammoText = reloading() and "   RELOADING..." or string.format("   %d / %d", left, mag)
+	end
+	weaponLabel.Text = string.format("%s Lv %d  [%d %s]%s", weapon.Name, weaponLevels[weaponId] or 0, slot, Config.WeaponSlots[slot] or "", ammoText)
 	weaponLabel.TextColor3 = weapon.Glow
 	swing = math.max(swing - dt * 5, 0)
 	if not combat then
@@ -729,6 +799,16 @@ RunService.RenderStepped:Connect(function(dt)
 		local anchor = camera.CFrame
 			* CFrame.new(1.15, -1.1 + bob, -2.6 + recoil * 0.25)
 			* CFrame.Angles(math.rad(recoil * 6), 0, 0)
+		if reloading() then
+			-- reload: the gun dips and rolls over to swap the mag, then snaps back up
+			local p = math.clamp((t - reloadStart) / math.max(reloadEnd - reloadStart, 0.1), 0, 1)
+			local dip = math.sin(p * math.pi)
+			local kick = p > 0.6 and math.sin((p - 0.6) / 0.4 * math.pi) * 0.25 or 0
+			anchor = anchor * CFrame.new(-0.25 * dip, -0.55 * dip + kick * 0.3, 0.3 * dip) * CFrame.Angles(math.rad(-25 * dip + kick * 20), math.rad(20 * dip), math.rad(35 * dip))
+		end
+		if sliding then
+			anchor = anchor * CFrame.Angles(0, 0, math.rad(14)) * CFrame.new(-0.15, 0.1, 0)
+		end
 		if viewmodel.Melee then
 			-- blade held up and to the right, sweeps across on a swing
 			local s = math.sin(swing * math.pi)
