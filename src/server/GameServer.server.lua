@@ -230,7 +230,7 @@ L.PAD_SPOTS = {
 	Vector3.new(42, 0, -72),
 	Vector3.new(-66, 0, -72),
 	Vector3.new(66, 0, -72),
-	Vector3.new(-90, 0, -72),
+	Vector3.new(0, 0, -72),
 }
 L.LAUNCH_SPOT = Vector3.new(0, 0, -25)
 L.MINE_SPOT = Vector3.new(-42, 0, 32)
@@ -254,7 +254,19 @@ L.PAD_ANCHORS = {
 	AirDefense = Vector3.new(36, 0, -22),
 	Barracks = Vector3.new(-62, 0, -30),
 	Dock = Vector3.new(12, 0, 62),
-	Depot = Vector3.new(18, 0, -84),
+	Airbase = Vector3.new(-84, 0, 50), -- Air Wing pad, beside the runway
+}
+
+-- Airbase: runway down the west side of the base, hangar, control tower
+L.AIRBASE_BLOCKERS = {
+	{ Vector3.new(-96, 0, -46), 10 },
+	{ Vector3.new(-96, 0, -14), 10 },
+	{ Vector3.new(-96, 0, 18), 10 },
+	{ Vector3.new(-96, 0, 50), 10 },
+	{ Vector3.new(-96, 0, 82), 10 },
+	{ Vector3.new(-74, 0, 76), 15 },
+	{ Vector3.new(-76, 0, 100), 6 },
+	{ Vector3.new(-78, 0, 50), 7 },
 }
 L.DEPOT_WEAPONS = { Airstrike = -12, Barrage = 0, Hannibal = 12 }
 
@@ -1823,6 +1835,123 @@ function L.expansionCenters(plot, count)
 	return list
 end
 
+-- Airbase (home of the Air Wing): runway, Quonset hangar, control tower, parked jets
+function L.parkedJet(cframe, parent)
+	for _, skinId in ipairs(Config.JetSkinOrder) do
+		if skinId ~= "Classic" then
+			local model = assembleModel({ "Jet_" .. skinId .. "_Body", "Jet_" .. skinId .. "_Trim", "Jet_" .. skinId .. "_Dark", "Jet_" .. skinId .. "_Glow" }, cframe, parent, "bottom")
+			if model then
+				local _, size = model:GetBoundingBox()
+				local longest = math.max(size.X, size.Z, 0.1)
+				model:ScaleTo(model:GetScale() * 18 / longest)
+				model:PivotTo(cframe)
+				local skin = Config.JetSkins[skinId]
+				paintBySuffix(model, {
+					Body = { skin.Body, Enum.Material.Metal },
+					Trim = { skin.Trail, Enum.Material.Metal },
+				})
+				return model
+			end
+		end
+	end
+	-- fallback: simple part jet
+	local grey, dark = Color3.fromRGB(110, 118, 112), Color3.fromRGB(80, 86, 82)
+	make("Part", { Anchored = true, Size = Vector3.new(3, 2.5, 16), CFrame = cframe * CFrame.new(0, 1.6, 0), Color = grey, Material = Enum.Material.Metal }, parent)
+	make("Part", { Anchored = true, Size = Vector3.new(18, 0.6, 5), CFrame = cframe * CFrame.new(0, 1.4, 1), Color = dark, Material = Enum.Material.Metal }, parent)
+	make("Part", { Anchored = true, Size = Vector3.new(0.6, 4, 3), CFrame = cframe * CFrame.new(0, 3.6, 6.5), Color = dark, Material = Enum.Material.Metal }, parent)
+	return nil
+end
+
+function L.buildAirbase(plot)
+	local old = plot.Folder:FindFirstChild("Airbase")
+	if old then
+		old:Destroy()
+	end
+	local folder = make("Folder", { Name = "Airbase" }, plot.Folder)
+	local o = plot.Origin
+	local function at(x, y, z)
+		return o + Vector3.new(x, y, z)
+	end
+	local asphalt, white, yellow = Color3.fromRGB(36, 38, 42), Color3.fromRGB(235, 235, 235), Color3.fromRGB(240, 190, 40)
+	local concrete, metal = Color3.fromRGB(150, 150, 146), Color3.fromRGB(120, 126, 120)
+	-- runway (north-south)
+	box(folder, Vector3.new(18, 0.4, 164), at(-96, 0.2, 20), asphalt, Enum.Material.Asphalt)
+	for z = -48, 88, 14 do
+		box(folder, Vector3.new(0.8, 0.42, 7), at(-96, 0.22, z), white, Enum.Material.SmoothPlastic, { CanCollide = false })
+	end
+	for _, z in ipairs({ -58, 98 }) do
+		for x = -103, -89, 2.4 do
+			box(folder, Vector3.new(1.2, 0.42, 4), at(x, 0.22, z), white, Enum.Material.SmoothPlastic, { CanCollide = false })
+		end
+	end
+	for z = -60, 100, 10 do
+		for _, x in ipairs({ -105.4, -86.6 }) do
+			box(folder, Vector3.new(0.6, 0.6, 0.6), at(x, 0.5, z), z % 20 == 0 and yellow or Color3.fromRGB(90, 200, 255), Enum.Material.Neon, { CanCollide = false })
+		end
+	end
+	-- apron / taxiway to the hangar
+	box(folder, Vector3.new(26, 0.3, 30), at(-74, 0.15, 76), concrete, Enum.Material.Concrete)
+	box(folder, Vector3.new(14, 0.32, 0.5), at(-80, 0.17, 76), yellow, Enum.Material.SmoothPlastic, { CanCollide = false })
+	-- Quonset hangar: arched roof over the apron, open towards the runway (west)
+	local r = 13
+	for i = 0, 6 do
+		local theta = (i + 0.5) * math.pi / 7
+		local pos = at(-74, r * math.sin(theta), 76 + r * math.cos(theta))
+		make("Part", {
+			Anchored = true,
+			Size = Vector3.new(22, 0.8, 2 * r * math.sin(math.pi / 14) + 0.3),
+			CFrame = CFrame.new(pos) * CFrame.Angles(math.pi / 2 - theta, 0, 0),
+			Color = metal,
+			Material = Enum.Material.CorrugatedSteel,
+		}, folder)
+	end
+	for y = 1, 11, 2 do
+		local width = 2 * math.sqrt(r * r - y * y)
+		box(folder, Vector3.new(0.8, 2, width), at(-63.4, y, 76), Color3.fromRGB(100, 104, 100), Enum.Material.Metal)
+	end
+	-- glowing door frame + sign
+	for i = 0, 8 do
+		local theta = i / 8 * math.pi
+		box(folder, Vector3.new(0.5, 0.5, 0.5), at(-85.2, r * math.sin(theta), 76 + r * math.cos(theta)), Color3.fromRGB(90, 200, 255), Enum.Material.Neon, { CanCollide = false })
+	end
+	local sign = anchorPart(at(-74, 17, 76), folder)
+	local _, signLabel = makeBillboard(sign, "✈ AIRBASE", UDim2.fromScale(14, 3), Vector3.zero, Color3.fromRGB(120, 210, 255))
+	signLabel.Parent.MaxDistance = 300
+	-- control tower
+	box(folder, Vector3.new(4, 16, 4), at(-76, 8, 100), concrete, Enum.Material.Concrete)
+	box(folder, Vector3.new(9, 4, 9), at(-76, 18, 100), Color3.fromRGB(110, 170, 210), Enum.Material.Glass, { Transparency = 0.35 })
+	box(folder, Vector3.new(10, 0.8, 10), at(-76, 20.4, 100), Color3.fromRGB(70, 72, 76), Enum.Material.Metal)
+	box(folder, Vector3.new(0.4, 5, 0.4), at(-76, 23.3, 100), metal, Enum.Material.Metal)
+	box(folder, Vector3.new(0.8, 0.8, 0.8), at(-76, 26, 100), Color3.fromRGB(255, 50, 50), Enum.Material.Neon, { CanCollide = false })
+	-- parked jets: one in the hangar, one waiting at the end of the runway
+	L.parkedJet(CFrame.lookAt(at(-74, 0.3, 76), at(-90, 0.3, 76)), folder)
+	L.parkedJet(CFrame.lookAt(at(-96, 0.4, -40), at(-96, 0.4, 0)), folder)
+	plot.AirbaseFolder = folder
+end
+
+-- an Air Wing jet takes off down the runway (just for show)
+function L.runwayTakeoff(plot)
+	if not plot or not plot.AirbaseFolder or not plot.AirbaseFolder.Parent then
+		return
+	end
+	local o = plot.Origin
+	local from = o + Vector3.new(-96, 2.5, -50)
+	local jet = makeJet(CFrame.lookAt(from, from + Vector3.new(0, 0, 1)), nil)
+	local start = os.clock()
+	while jet.Parent do
+		local t = os.clock() - start
+		if t > 3.5 then
+			jet:Destroy()
+			break
+		end
+		local z = -50 + 10 * t * t * 4
+		local y = 2.5 + math.max(0, t - 1.4) ^ 2 * 18
+		local pos = o + Vector3.new(-96, y, z)
+		jet.CFrame = CFrame.lookAt(pos, pos + Vector3.new(0, math.max(0, t - 1.4) * 0.5, 1))
+		RunService.Heartbeat:Wait()
+	end
+end
+
 function L.buildExpansions(plot, data)
 	if plot.ExpansionFolder then
 		plot.ExpansionFolder:Destroy()
@@ -1924,6 +2053,7 @@ local function buildPlot(player, index, data)
 	makeBuilding(plot, "Barracks", L.BARRACKS_SPOT + L.off(plot, "Barracks"), 14)
 	makeBuilding(plot, "Depot", L.DEPOT_SPOT + L.off(plot, "Depot"), 14)
 	L.buildExpansions(plot, data)
+	L.buildAirbase(plot)
 
 	-- Move prompts: walk up to one of your buildings and press T to move it
 	for id in pairs(L.MOVABLE) do
@@ -2789,6 +2919,9 @@ local function runStrike(player, id, targetPlot)
 		hits = math.max(spec.Hits, Config.AirWingJets(level))
 		perHit = math.floor(perHit * Config.AirWingPower(level))
 		demolition *= Config.AirWingPower(level)
+		for jet = 1, math.min(hits, 4) do
+			task.delay((jet - 1) * 0.6, L.runwayTakeoff, plot)
+		end
 	end
 	local victim = targetPlot.Owner ~= player and targetPlot.Owner or nil
 	local victimData = victim and playerData[victim]
@@ -3491,7 +3624,7 @@ R.PoseRemote.OnServerEvent:Connect(function(player, kind, value)
 		if math.abs((character:GetAttribute("AimPitch") or 0) - pitch) > 0.03 then
 			character:SetAttribute("AimPitch", pitch)
 			local held = heldWeapon[player]
-			if held and held.Model.Parent and combatPlot[player] and not Config.Weapons[held.Id].Melee then
+			if held and held.Model.Parent and (combatPlot[player] or player:GetAttribute("Combat") == "PvP") and not Config.Weapons[held.Id].Melee then
 				L.holdPose(character, "Gun")
 			end
 		end
@@ -3561,7 +3694,7 @@ function L.applyHold(player)
 	if not character then
 		return
 	end
-	if held and held.Model.Parent and combatPlot[player] then
+	if held and held.Model.Parent and (combatPlot[player] or player:GetAttribute("Combat") == "PvP") then
 		local melee = Config.Weapons[held.Id].Melee
 		character:SetAttribute("HoldingGun", not melee)
 		L.holdPose(character, melee and "Melee" or "Gun")
@@ -3624,6 +3757,16 @@ R.FireRemote.OnServerEvent:Connect(function(player, origin, direction, clientMuz
 	local function hitResult(result, hitPosition)
 		if weapon.Splash and result then
 			smallBlast(hitPosition, weapon.Splash, weapon.Tracer)
+			if mode == "PvP" then
+				local hook = game:GetService("ServerStorage"):FindFirstChild("PvPHook")
+				if hook then
+					local ok, hits, kills = pcall(hook.Invoke, hook, "Splash", player, hitPosition, weapon.Splash, damage * 0.6)
+					if ok and hits then
+						anyHit = anyHit or hits > 0
+						anyKill = anyKill or (kills or 0) > 0
+					end
+				end
+			end
 			for _, ship in ipairs(airships) do
 				if not ship.Gone and (ship.Hull.Position - hitPosition).Magnitude <= weapon.Splash + 25 then
 					damageShip(ship, player, damage)
@@ -3644,6 +3787,20 @@ R.FireRemote.OnServerEvent:Connect(function(player, origin, direction, clientMuz
 			damageShip(ship, player, damage)
 			anyHit = true
 			anyKill = anyKill or ship.Gone
+		elseif mode == "PvP" then
+			-- PvP City (PvPCity script): it decides who can hurt who and handles kills
+			local model = part:FindFirstAncestorOfClass("Model")
+			local targetHumanoid = model and model:FindFirstChildOfClass("Humanoid")
+			local hook = game:GetService("ServerStorage"):FindFirstChild("PvPHook")
+			if targetHumanoid and hook and targetHumanoid.Health > 0 and not (weapon.Melee and struck[targetHumanoid]) then
+				struck[targetHumanoid] = true
+				local amount = (part.Name == "Head" and not weapon.Melee) and damage * 2 or damage
+				local ok, killed = pcall(hook.Invoke, hook, "Hit", player, targetHumanoid, amount)
+				if ok and killed ~= nil then
+					anyHit = true
+					anyKill = anyKill or killed == true
+				end
+			end
 		elseif plot and mode then
 			local record = defenseByPart[part]
 			if record then
@@ -4710,6 +4867,9 @@ function L.spotFree(plot, rel, radius, skipBuilding)
 	for _, pad in ipairs(L.PAD_SPOTS) do
 		table.insert(blockers, { pad + L.off(plot, "Launch"), 9, "launch pad" })
 	end
+	for _, spot in ipairs(L.AIRBASE_BLOCKERS) do
+		table.insert(blockers, { spot[1], spot[2], "airbase" })
+	end
 	for _, b in ipairs(blockers) do
 		if (rel - Vector3.new(b[1].X, 0, b[1].Z)).Magnitude < radius + b[2] then
 			return false, "Too close to your " .. b[3] .. "."
@@ -5130,6 +5290,11 @@ R.MoveBuildingRemote.OnServerInvoke = function(player, id, position)
 			if (rel - otherSpot).Magnitude < radius + otherRadius then
 				return false, "Too close to your " .. (Config.BuildingNames[other] or other) .. "."
 			end
+		end
+	end
+	for _, spot in ipairs(L.AIRBASE_BLOCKERS) do
+		if (rel - spot[1]).Magnitude < radius * 0.7 + spot[2] then
+			return false, "Too close to your airbase."
 		end
 	end
 	for _, item in ipairs(data.Decor or {}) do
@@ -6127,51 +6292,58 @@ local function formatLB(kind, value)
 	return Config.Format(value)
 end
 
-local boardRows = {} -- [kind id] = { TextLabel x size }
+local boardRows = {} -- [kind id] = { TextLabel x size, for every board }
 do
+	-- a row of 4 boards on every island (east side of the base, facing in)
 	local folder = make("Folder", { Name = "Leaderboards" }, workspace)
-	for i, kind in ipairs(LB_KINDS) do
-		local angle = math.rad(45 + (i - 1) * 90)
-		local direction = Vector3.new(math.cos(angle), 0, math.sin(angle))
-		local position = practicePlot.Origin + direction * 150 + Vector3.new(0, 50, 0)
-		local board = make("Part", {
-			Name = kind.Id .. "Board",
-			Anchored = true,
-			CanCollide = false,
-			Size = Vector3.new(60, 80, 2),
-			CFrame = CFrame.lookAt(position, position + direction),
-			Color = Color3.fromRGB(20, 24, 34),
-			Material = Enum.Material.SmoothPlastic,
-		}, folder)
-		make("Part", {
-			Anchored = true,
-			Size = Vector3.new(4, 50, 4),
-			Position = position - Vector3.new(0, 55, 0),
-			Color = Color3.fromRGB(60, 60, 70),
-			Material = Enum.Material.Metal,
-		}, folder)
+	for _, kind in ipairs(LB_KINDS) do
 		boardRows[kind.Id] = {}
-		for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back }) do
+	end
+	for index = 1, Config.MaxPlots do
+		local o = plotOrigin(index)
+		for i, kind in ipairs(LB_KINDS) do
+			local position = o + Vector3.new(100, 17, -42 + (i - 1) * 28)
+			local facing = Vector3.new(-1, 0, 0)
+			local board = make("Part", {
+				Name = kind.Id .. "Board",
+				Anchored = true,
+				CanCollide = true,
+				Size = Vector3.new(24, 28, 1),
+				CFrame = CFrame.lookAt(position, position + facing),
+				Color = Color3.fromRGB(20, 24, 34),
+				Material = Enum.Material.SmoothPlastic,
+			}, folder)
+			for _, side in ipairs({ -10, 10 }) do
+				make("Part", {
+					Anchored = true,
+					Size = Vector3.new(1.2, 3.5, 1.2),
+					Position = position + Vector3.new(0.8, -15.25, side),
+					Color = Color3.fromRGB(60, 60, 70),
+					Material = Enum.Material.Metal,
+				}, folder)
+			end
+			make("Part", { Anchored = true, CanCollide = false, Size = Vector3.new(0.4, 1, 24), Position = position + Vector3.new(-0.6, 14.4, 0), Color = Color3.fromRGB(200, 40, 40), Material = Enum.Material.Neon }, folder)
 			local gui = make("SurfaceGui", {
-				Face = face,
+				Face = Enum.NormalId.Front,
 				SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud,
-				PixelsPerStud = 10,
+				PixelsPerStud = 20,
 				LightInfluence = 0,
 				Brightness = 1.5,
-				MaxDistance = 2500,
+				MaxDistance = 400,
 			}, board)
 			make("TextLabel", {
-				Size = UDim2.new(1, 0, 0, 80),
+				Size = UDim2.fromScale(1, 0.12),
 				BackgroundColor3 = Color3.fromRGB(200, 40, 40),
 				Text = kind.Title,
 				TextScaled = true,
 				Font = Enum.Font.GothamBlack,
 				TextColor3 = Color3.new(1, 1, 1),
 			}, gui)
+			local rowHeight = 0.86 / Config.LeaderboardSize
 			for row = 1, Config.LeaderboardSize do
 				local label = make("TextLabel", {
-					Size = UDim2.new(1, -20, 0, 66),
-					Position = UDim2.new(0, 10, 0, 80 + (row - 1) * 70 + 10),
+					Size = UDim2.new(1, -16, rowHeight, -4),
+					Position = UDim2.new(0, 8, 0.13 + (row - 1) * rowHeight, 2),
 					BackgroundTransparency = row % 2 == 0 and 1 or 0.85,
 					BackgroundColor3 = Color3.new(1, 1, 1),
 					Text = "",

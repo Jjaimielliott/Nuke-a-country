@@ -138,7 +138,7 @@ Config.BuildingUpgrades = {
 	AirDefense = { "AATurrets", "TurretPower" },
 	Barracks = { "Soldiers", "TroopTurrets" },
 	Dock = { "Boat" },
-	Depot = { "AirWing" },
+	Airbase = { "AirWing" },
 }
 Config.BuildingNames = {
 	Launch = "Launch Control",
@@ -148,6 +148,7 @@ Config.BuildingNames = {
 	AirDefense = "Air Defense",
 	Barracks = "Barracks",
 	Depot = "Weapons Depot",
+	Airbase = "Airbase",
 }
 
 ---------------------------------------------------------------------------
