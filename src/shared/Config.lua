@@ -108,6 +108,7 @@ Config.UpgradeOrder = {
 	"TroopTurrets",
 	"Soldiers",
 	"Boat",
+	"AirWing",
 }
 
 -- Cash is everything: the Reactor makes it, every upgrade costs it.
@@ -123,6 +124,7 @@ Config.Upgrades = {
 	TroopTurrets = { Name = "Anti-Troop Turret", Desc = "Gun turret that shoots raiders.", Max = 6, BaseCost = 3000, Growth = 10 },
 	Soldiers = { Name = "Soldier Squad", Desc = "Soldiers guard your vault from raiders.", Max = 12, BaseCost = 1500, Growth = 5 },
 	Boat = { Name = "Raid Boat", Desc = "Faster boat, +0.5s raid time. New warship every 10 levels.", Max = 100, BaseCost = 2000, Growth = 1.6, Rebirth = true },
+	AirWing = { Name = "Air Wing", Desc = "Free airstrikes on a timer. Each level: +25% airstrike cash, faster recharge, +1 jet every 3 levels.", Max = 50, BaseCost = 25000, Growth = 1.7, Rebirth = true },
 	-- old uranium upgrades: kept only so old saves load; not sold any more
 	Drills = { Name = "Uranium Drill", Desc = "", Max = 0, BaseCost = 0, Growth = 1, Hidden = true },
 	DrillSpeed = { Name = "Drill Speed", Desc = "", Max = 0, BaseCost = 0, Growth = 1, Hidden = true },
@@ -136,6 +138,7 @@ Config.BuildingUpgrades = {
 	AirDefense = { "AATurrets", "TurretPower" },
 	Barracks = { "Soldiers", "TroopTurrets" },
 	Dock = { "Boat" },
+	Depot = { "AirWing" },
 }
 Config.BuildingNames = {
 	Launch = "Launch Control",
@@ -726,6 +729,17 @@ end
 -- nukes per launch: one per pad, +1 every 6 Salvo levels after the 5th pad
 function Config.NukesPerLaunch(data)
 	return Config.SiloCount(data) + math.floor(math.max(0, data.Skills.Salvo - 4) / 6)
+end
+
+-- Air Wing (upgrade at the Weapons Depot): free airstrikes on a recharge timer
+function Config.AirWingCooldown(level)
+	return math.max(30, 180 * (0.96 ^ math.max(0, level - 1)))
+end
+function Config.AirWingJets(level)
+	return 3 + math.floor(level / 3)
+end
+function Config.AirWingPower(level)
+	return 1 + 0.25 * level
 end
 
 function Config.BlastRadius(data)

@@ -784,7 +784,8 @@ do
 			return
 		end
 		local _, weapon = currentWeapon()
-		local aiming = armed() and not weapon.Melee
+		-- only during an invasion: at home the gun is carried with the arms down
+		local aiming = armed() and not weapon.Melee and combat ~= nil
 		if not aiming then
 			if autoRotateOff then
 				autoRotateOff = false

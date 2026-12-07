@@ -248,6 +248,7 @@ L.PAD_ANCHORS = {
 	AirDefense = Vector3.new(36, 0, -22),
 	Barracks = Vector3.new(-62, 0, -30),
 	Dock = Vector3.new(12, 0, 62),
+	Depot = Vector3.new(18, 0, -84),
 }
 L.DEPOT_WEAPONS = { Airstrike = -12, Barrage = 0, Hannibal = 12 }
 
@@ -570,6 +571,7 @@ local function buildState(player)
 		BankCapacity = Config.BankCapacity(data),
 		Upgrades = data.Upgrades,
 		Specials = data.Specials,
+		AirWingReadyAt = plot and plot.AirWingReadyAt or 0,
 		Rebirths = data.Rebirths,
 		Rank = data.Rank,
 		XP = data.XP,
@@ -2766,6 +2768,14 @@ local function runStrike(player, id, targetPlot)
 	local radius = Config.BlastRadius(data)
 	local demolition = Config.BuildingDamageMultiplier(data)
 	local perHit = math.floor(payoutFor(player) * spec.SelfPayout / spec.Hits)
+	local hits = spec.Hits
+	if id == "Airstrike" and (data.Upgrades.AirWing or 0) > 0 then
+		-- Air Wing levels: more jets, each hitting harder
+		local level = data.Upgrades.AirWing
+		hits = math.max(spec.Hits, Config.AirWingJets(level))
+		perHit = math.floor(perHit * Config.AirWingPower(level))
+		demolition *= Config.AirWingPower(level)
+	end
 	local victim = targetPlot.Owner ~= player and targetPlot.Owner or nil
 	local victimData = victim and playerData[victim]
 	local chance = (victimData and isWorking(targetPlot, "AirDefense")) and Config.InterceptChanceVs(data, victimData) or 0
@@ -2774,7 +2784,7 @@ local function runStrike(player, id, targetPlot)
 	end
 	local lineStart, lineStep = cityPoint(targetPlot), Vector3.new(math.random(-1, 1) * 14 + 7, 0, 14)
 	local centre = targetPlot.CountryCenter or targetPlot.Origin
-	for hitIndex = 1, spec.Hits do
+	for hitIndex = 1, hits do
 		task.spawn(function()
 			local target = cityPoint(targetPlot)
 			if id == "Satellite" then
@@ -2870,7 +2880,12 @@ local function useSpecial(player, id, targetUserId)
 	if not spec then
 		return false, "Unknown weapon."
 	end
-	if (data.Specials[id] or 0) <= 0 then
+	local airWing = data.Upgrades.AirWing or 0
+	local free = id == "Airstrike" and airWing > 0 and now() >= (plot.AirWingReadyAt or 0)
+	if not free and (data.Specials[id] or 0) <= 0 then
+		if id == "Airstrike" and airWing > 0 then
+			return false, string.format("Air Wing recharging: %ds", math.ceil((plot.AirWingReadyAt or 0) - now()))
+		end
 		return false, "No " .. spec.Name .. " charges. Get some in the shop!"
 	end
 	if now() < plot.SpecialReadyAt then
@@ -2893,7 +2908,11 @@ local function useSpecial(player, id, targetUserId)
 		targetPlot = victimPlot
 	end
 
-	data.Specials[id] -= 1
+	if free then
+		plot.AirWingReadyAt = now() + Config.AirWingCooldown(airWing)
+	else
+		data.Specials[id] -= 1
+	end
 	plot.SpecialReadyAt = now() + Config.SpecialCooldown
 	if targetPlot ~= practicePlot or id == "Hannibal" then
 		plot.ShieldUntil = 0 -- attacking drops your own shield
@@ -2933,6 +2952,9 @@ local function setCombat(player, mode, plot)
 	combatPlot[player] = mode and plot or nil
 	player:SetAttribute("Combat", mode)
 	player:SetAttribute("RaidEndsAt", mode and plot.RaidEndsAt or nil)
+	if L.applyHold then
+		L.applyHold(player) -- arms up for the invasion, down again after
+	end
 end
 
 local function damageDefense(record, amount)
@@ -3455,7 +3477,7 @@ R.PoseRemote.OnServerEvent:Connect(function(player, kind, value)
 		if math.abs((character:GetAttribute("AimPitch") or 0) - pitch) > 0.03 then
 			character:SetAttribute("AimPitch", pitch)
 			local held = heldWeapon[player]
-			if held and held.Model.Parent and not Config.Weapons[held.Id].Melee then
+			if held and held.Model.Parent and combatPlot[player] and not Config.Weapons[held.Id].Melee then
 				L.holdPose(character, "Gun")
 			end
 		end
@@ -3513,9 +3535,26 @@ local function showHeldWeapon(player, id)
 		end
 	end
 	model.Parent = character
-	character:SetAttribute("HoldingGun", not weapon.Melee)
 	heldWeapon[player] = { Id = id, Model = model }
-	L.holdPose(character, weapon.Melee and "Melee" or "Gun")
+	L.applyHold(player)
+end
+
+-- Arms up (aiming) only during an invasion; at home or with no invasion the
+-- weapon is carried with the arms down.
+function L.applyHold(player)
+	local character = player.Character
+	local held = heldWeapon[player]
+	if not character then
+		return
+	end
+	if held and held.Model.Parent and combatPlot[player] then
+		local melee = Config.Weapons[held.Id].Melee
+		character:SetAttribute("HoldingGun", not melee)
+		L.holdPose(character, melee and "Melee" or "Gun")
+	else
+		character:SetAttribute("HoldingGun", nil)
+		L.holdPose(character, nil)
+	end
 end
 
 -- A sword swing: a quick glowing arc in front of the player
@@ -3850,7 +3889,8 @@ local function onDepotPrompt(plot, id, who)
 		fire(R.Notify, who, "Your Weapons Depot is wrecked! Repair it first.")
 		return
 	end
-	if (data.Specials[id] or 0) <= 0 then
+	local freeStrike = id == "Airstrike" and (data.Upgrades.AirWing or 0) > 0 and now() >= (plot.AirWingReadyAt or 0)
+	if not freeStrike and (data.Specials[id] or 0) <= 0 then
 		local product = Config.Products[id]
 		if product and product.Id ~= 0 then
 			MarketplaceService:PromptProductPurchase(who, product.Id)

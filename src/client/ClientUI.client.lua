@@ -584,6 +584,16 @@ end
 local openPickerLater -- set once the picker exists
 local arsenalList = list(pages.ARSENAL, UDim2.fromOffset(14, 0), UDim2.new(1, -28, 1, -14))
 local arsenalRows = {}
+-- you can fire it if you have a charge, or (Airstrike) your Air Wing is recharged
+R.hasSpecial = function(id)
+	if not state then
+		return false
+	end
+	if (state.Specials[id] or 0) > 0 then
+		return true
+	end
+	return id == "Airstrike" and (state.Upgrades.AirWing or 0) > 0 and workspace:GetServerTimeNow() >= (state.AirWingReadyAt or 0)
+end
 R.DEPOT_IDS = { Airstrike = true, Barrage = true, Hannibal = true }
 for order, id in ipairs(Config.SpecialOrder) do
 	local spec = Config.Specials[id]
@@ -600,8 +610,8 @@ for order, id in ipairs(Config.SpecialOrder) do
 		promptRobux(id)
 	end)
 	useButton.Activated:Connect(function()
-		if (state.Specials[id] or 0) <= 0 then
-			toast("You don't have any. Buy some first!", 2)
+		if not R.hasSpecial(id) then
+			toast(id == "Airstrike" and (state.Upgrades.AirWing or 0) > 0 and "Air Wing is recharging..." or "You don't have any. Buy some first!", 2)
 		elseif id == "Hannibal" then
 			local ok, message = R.UseSpecialRemote:InvokeServer(id, nil)
 			toast(ok and "HANNIBAL DIRECTIVE launched!" or (message or "Couldn't fire."), 3, Color3.fromRGB(200, 90, 255))
@@ -1874,7 +1884,7 @@ for id, b in pairs(weaponButtons) do
 		if not state then
 			return
 		end
-		if (state.Specials[id] or 0) <= 0 then
+		if not R.hasSpecial(id) then
 			promptRobux(id)
 		elseif id == "Hannibal" then
 			local ok, message = R.UseSpecialRemote:InvokeServer(id, nil)
@@ -2026,6 +2036,11 @@ local function refresh()
 	for id, title in pairs(arsenalRows) do
 		local spec = Config.Specials[id]
 		title.Text = string.format("%s %s  (x%d)", spec.Icon, spec.Name, state.Specials[id] or 0)
+		local wing = state.Upgrades.AirWing or 0
+		if id == "Airstrike" and wing > 0 then
+			local wait = (state.AirWingReadyAt or 0) - workspace:GetServerTimeNow()
+			title.Text ..= wait <= 0 and "  •  FREE (Air Wing)" or string.format("  •  free in %ds", math.ceil(wait))
+		end
 	end
 
 	for id, row in pairs(floorRows) do
