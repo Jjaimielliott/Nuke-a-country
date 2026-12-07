@@ -225,6 +225,12 @@ L.PAD_SPOTS = {
 	Vector3.new(24, 0, -50),
 	Vector3.new(-48, 0, -50),
 	Vector3.new(48, 0, -50),
+	-- Robux silos: a second row behind
+	Vector3.new(-42, 0, -72),
+	Vector3.new(42, 0, -72),
+	Vector3.new(-66, 0, -72),
+	Vector3.new(66, 0, -72),
+	Vector3.new(-90, 0, -72),
 }
 L.LAUNCH_SPOT = Vector3.new(0, 0, -25)
 L.MINE_SPOT = Vector3.new(-42, 0, 32)
@@ -355,6 +361,10 @@ local function addXP(player, amount)
 	end
 	if ranked then
 		local stations = Config.MaxNukeStations(data.Rank)
+		local plot = playerPlot[player]
+		if plot and plot.Pads and #plot.Pads ~= Config.SiloCount(data) and L.rebuildLaunch then
+			L.rebuildLaunch(plot, data) -- a new silo for levelling up
+		end
 		local turrets = Config.MaxAATurrets(data.Rank)
 		fire(R.Notify, player, string.format("RANK UP! You're Rank %d (cash bonus!). Nuke stations: %d, anti-air slots: %d.", data.Rank, stations, turrets))
 	end
@@ -885,7 +895,11 @@ L.METAL = {
 	Glow = { Color3.fromRGB(80, 220, 255), Enum.Material.Neon },
 }
 
-local function rebuildLaunch(plot, data)
+local rebuildLaunch
+function L.rebuildLaunch(plot, data)
+	return rebuildLaunch(plot, data)
+end
+function rebuildLaunch(plot, data)
 	local b = plot.B.Launch
 	b.Folder:ClearAllChildren()
 	b.Saved = {}
@@ -3859,7 +3873,7 @@ local function buySkill(player, id, currency)
 	if skill.RobuxOnly then
 		return false, skill.Name .. " is Robux only."
 	end
-	if id == "Salvo" and level < 4 and level + 2 > Config.MaxNukeStations(data.Rank) then
+	if false then -- (silos come from rank / Robux now, not the Salvo skill)
 		return false, string.format("Reach Rank %d to build another nuke station.", (level + 1) * 5)
 	end
 	local cost = Config.SkillCost(id, level)
@@ -3930,7 +3944,7 @@ local function robuxUpgradeAllowed(player, kind, id)
 		if not Config.SkillUnlocked(data, id) then
 			return false, "Locked! Upgrade the skills above it first."
 		end
-		if id == "Salvo" and level < 4 and level + 2 > Config.MaxNukeStations(data.Rank) then
+		if false then -- (silos come from rank / Robux now, not the Salvo skill)
 			return false, string.format("Reach Rank %d to build another nuke station.", (level + 1) * 5)
 		end
 		return true, level
@@ -4429,6 +4443,7 @@ local function loadData(player)
 				end
 			end
 		end
+		data.ExtraSilos = math.clamp(tonumber(saved.ExtraSilos) or 0, 0, Config.MaxExtraSilos)
 		if type(saved.EquippedArmor) == "string" and data.Armors[saved.EquippedArmor] then
 			data.EquippedArmor = saved.EquippedArmor
 		end
@@ -5257,6 +5272,18 @@ MarketplaceService.ProcessReceipt = function(receipt)
 	end
 	if product.Spins then
 		data.Spins += product.Spins
+	end
+	if product.ExtraSilo then
+		if (data.ExtraSilos or 0) >= Config.MaxExtraSilos then
+			data.Cash += payoutFor(player) * 100 -- already maxed: refund as cash
+		else
+			data.ExtraSilos = (data.ExtraSilos or 0) + 1
+			local plot = playerPlot[player]
+			if plot then
+				rebuildLaunch(plot, data)
+			end
+			fire(R.Notify, player, string.format("New launch silo built! You now fire %d nukes at once.", Config.NukesPerLaunch(data)))
+		end
 	end
 	if product.FloorTier then
 		local pending = pendingRobux[player]

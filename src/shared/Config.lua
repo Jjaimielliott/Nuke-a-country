@@ -161,7 +161,7 @@ Config.Skills = {
 	Radius = { Name = "Blast Radius", Desc = "Bigger blast: flattens more of their city.", Max = 30, BaseCost = 60, Growth = 1.6, Grid = Vector2.new(1, 2), Requires = { { "Yield", 2 } } },
 	Demolition = { Name = "Demolition", Desc = "+25% damage to enemy buildings.", Max = 30, BaseCost = 150, Growth = 1.7, Grid = Vector2.new(1, 3), Requires = { { "Radius", 3 } } },
 	Reload = { Name = "Reload Speed", Desc = "Launch 6% faster.", Max = 30, BaseCost = 40, Growth = 1.5, Grid = Vector2.new(2, 2), Requires = { { "Yield", 1 } } },
-	Salvo = { Name = "Salvo", Desc = "+1 launch pad (up to 5), then +1 nuke every 6 levels.", Max = 30, BaseCost = 300, Growth = 3, Grid = Vector2.new(2, 3), Requires = { { "Reload", 3 } } },
+	Salvo = { Name = "Salvo", Desc = "+1 extra nuke every launch for every 3 levels.", Max = 30, BaseCost = 150, Growth = 2, Grid = Vector2.new(2, 3), Requires = { { "Reload", 1 } } },
 	Speed = { Name = "Missile Speed", Desc = "Nukes fly faster.", Max = 30, BaseCost = 80, Growth = 1.55, Grid = Vector2.new(2, 4), Requires = { { "Salvo", 1 } } },
 	Stealth = { Name = "Stealth Coating", Desc = "+2 Nuke Level each: harder to shoot down.", Max = 30, BaseCost = 120, Growth = 1.6, Grid = Vector2.new(3, 2), Requires = { { "Yield", 3 } } },
 	AutoLaunch = { Name = "Auto-Launcher", Desc = "Fires for you, even AFK. Kept after rebirth.", Max = 1, BaseCost = 800, Growth = 1, Grid = Vector2.new(3, 3), Requires = { { "Reload", 5 } } },
@@ -378,6 +378,7 @@ Config.Products = {
 	BloodMoon = { Id = 0, Name = "Berserk Blood Moon", Price = 249, Grant = { BloodMoon = 1 } },
 	Hannibal = { Id = 0, Name = "Hannibal Directive", Price = 249, Grant = { Hannibal = 1 } },
 	UraniumCrate = { Id = 0, Name = "Uranium Crate", Price = 25, Desc = "Gives cash (uranium is gone).", CashPayouts = 10 },
+	ExtraSilo = { Id = 0, Name = "Extra Launch Silo", Price = 149, Desc = "+1 launch silo, +1 nuke every launch (up to 5 extra).", ExtraSilo = true },
 	SafeRebirth = { Id = 0, Name = "Safe Rebirth", Price = 199, Desc = "Rebirth and KEEP your cash, upgrades and skills.", SafeRebirth = true },
 	-- Cash packs scale with your progress (worth N of your nuke payouts)
 	CashSmall = { Id = 0, Name = "Cash Pack", Price = 49, CashPayouts = 30 },
@@ -660,6 +661,7 @@ function Config.DefaultData()
 		JetSkins = { Classic = true },
 		EquippedJet = "Classic",
 		Floors = { Default = true },
+		ExtraSilos = 0, -- launch silos bought with Robux
 		Decor = {}, -- { { Id, X, Z, R } } placed decorations (offset from your island centre)
 		Armors = { Recruit = 0 }, -- owned armour and its level
 		EquippedArmor = "Recruit",
@@ -721,14 +723,19 @@ function Config.SkillUnlocked(data, id)
 	return true
 end
 
--- launch pads (max 5)
+-- Launch silos: earned by levelling up (2 from Rank 1, 5 by Rank 20),
+-- plus up to 5 more bought with Robux (10 in total).
+Config.MaxExtraSilos = 5
+function Config.RankSilos(rank)
+	return math.min(5, 1 + math.ceil((rank or 0) / 5))
+end
 function Config.SiloCount(data)
-	return 1 + math.min(data.Skills.Salvo, 4)
+	return Config.RankSilos(data.Rank) + math.clamp(data.ExtraSilos or 0, 0, Config.MaxExtraSilos)
 end
 
--- nukes per launch: one per pad, +1 every 6 Salvo levels after the 5th pad
+-- nukes per launch: one per silo, +1 every 3 Salvo levels
 function Config.NukesPerLaunch(data)
-	return Config.SiloCount(data) + math.floor(math.max(0, data.Skills.Salvo - 4) / 6)
+	return Config.SiloCount(data) + math.floor(data.Skills.Salvo / 3)
 end
 
 -- Air Wing (upgrade at the Weapons Depot): free airstrikes on a recharge timer
@@ -833,7 +840,7 @@ function Config.XPToNext(rank)
 end
 
 function Config.MaxNukeStations(rank)
-	return math.min(5, 1 + math.floor(rank / 5)) -- rank 5: 2, 10: 3, 15: 4, 20: 5
+	return Config.RankSilos(rank) -- rank 1: 2, 6: 3, 11: 4, 16: 5
 end
 
 function Config.MaxAATurrets(rank)

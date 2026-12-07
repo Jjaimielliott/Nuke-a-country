@@ -843,6 +843,7 @@ end
 -- GEMS (Robux packs, spins)
 local gemsList = list(pages.PACKS, UDim2.fromOffset(14, 0), UDim2.new(1, -28, 1, -14))
 local packKeys = table.clone(Config.CashPackOrder)
+table.insert(packKeys, 1, "ExtraSilo")
 table.insert(packKeys, "Spins3")
 table.insert(packKeys, "Spins10")
 for order, key in ipairs(packKeys) do
@@ -1463,7 +1464,7 @@ local function refreshSkills()
 			node.Uranium.BackgroundColor3 = GREY
 			node.Gem.BackgroundColor3 = GREY
 			node.Stroke.Color = GOLD
-		elseif id == "Salvo" and level < 4 and level + 2 > (state.MaxStations or 1) then
+		elseif false then
 			node.Desc.Text = "🔒 Reach Rank " .. ((level + 1) * 5) .. " for another station"
 			node.Uranium.Text = "RANK " .. ((level + 1) * 5)
 			node.Gem.Text = "-"
