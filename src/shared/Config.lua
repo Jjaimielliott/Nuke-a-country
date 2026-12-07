@@ -182,6 +182,9 @@ Config.Airship = {
 	RewardUranium = 120, -- uranium is only for cosmetics now (floors)
 	XP = 50, -- per ship
 	NukeDamage = 150, -- per nuke that hits a ship (x warhead yield)
+	-- every attack is led by one boss ship (the Harbinger): more health, bigger reward
+	BossHPMultiplier = 4,
+	BossRewardMultiplier = 4,
 }
 
 ---------------------------------------------------------------------------
@@ -980,6 +983,7 @@ Config.BoatMaxTier = 10
 -- Models: Alien_<Id>_<Hull|Trim|Glow|Dark>
 Config.AlienShips = { "Cruiser", "Blade", "Twinprong", "Pyramid", "Reaver", "Bloom" }
 Config.AlienHull = {
+	Harbinger = Color3.fromRGB(70, 35, 95), -- the boss
 	Cruiser = Color3.fromRGB(85, 60, 120),
 	Blade = Color3.fromRGB(60, 50, 95),
 	Twinprong = Color3.fromRGB(150, 150, 155),
@@ -988,6 +992,7 @@ Config.AlienHull = {
 	Bloom = Color3.fromRGB(50, 60, 130),
 }
 Config.AlienGlow = {
+	Harbinger = Color3.fromRGB(60, 255, 200),
 	Cruiser = Color3.fromRGB(90, 200, 255),
 	Blade = Color3.fromRGB(180, 90, 255),
 	Twinprong = Color3.fromRGB(255, 70, 70),

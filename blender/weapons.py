@@ -359,6 +359,7 @@ prism(p["Body"], [(0.2, -0.12), (0.5, -0.4), (0.62, -0.38), (0.45, -0.05), (0.45
 for sz in (-1, 1):
     prism(p["Glow"], [(0.55, sz * 0.3), (1.6, sz * 0.42), (2.6, sz * 0.12), (1.5, sz * 0.22), (0.55, sz * 0.18)], 0.05)
 
+W.pop("Ranger")  # the Ranger is now the bullpup in extra.py (RangerNew.fbx)
 # ---------------- build + export ----------------
 cw = coll("Weapons2")
 for name, P in W.items():

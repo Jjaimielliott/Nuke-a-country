@@ -6215,7 +6215,7 @@ local function updateEventState()
 end
 updateEventState()
 
-local function buildAirship(position)
+local function buildAirship(position, forceId)
 	local model = make("Model", { Name = "EnemyAirship" }, eventFolder)
 	local cf = CFrame.new(position)
 	local hull = make("Part", {
@@ -6229,7 +6229,7 @@ local function buildAirship(position)
 	}, model)
 	model.PrimaryPart = hull
 	-- Blender alien ship (random design); falls back to the block airship below
-	local alienId = Config.AlienShips[math.random(1, #Config.AlienShips)]
+	local alienId = forceId or Config.AlienShips[math.random(1, #Config.AlienShips)]
 	local prefix = "Alien_" .. alienId .. "_"
 	local alien = assembleModel({ prefix .. "Hull", prefix .. "Trim", prefix .. "Dark", prefix .. "Glow" }, cf, nil, "center")
 	if alien then
@@ -6250,7 +6250,7 @@ local function buildAirship(position)
 		make("PointLight", { Color = glow, Range = 50, Brightness = 3 }, hull)
 		local cannon = make("Part", { Size = Vector3.new(1, 1, 1), Transparency = 1, CFrame = cf * CFrame.new(0, -4, -20) }, model)
 		weldTo(hull, cannon)
-		local gui = make("BillboardGui", { Size = UDim2.fromScale(24, 3.5), StudsOffset = Vector3.new(0, 18, 0), AlwaysOnTop = true, MaxDistance = 3000 }, hull)
+		local gui = make("BillboardGui", { Size = UDim2.fromScale(forceId and 40 or 24, forceId and 5 or 3.5), StudsOffset = Vector3.new(0, forceId and 26 or 18, 0), AlwaysOnTop = true, MaxDistance = 3000 }, hull)
 		make("TextLabel", {
 			Size = UDim2.fromScale(1, 0.5),
 			BackgroundTransparency = 1,
@@ -6258,7 +6258,7 @@ local function buildAirship(position)
 			TextScaled = true,
 			TextColor3 = glow,
 			TextStrokeTransparency = 0.3,
-			Text = "ALIEN SHIP",
+			Text = forceId and "☠ BOSS: HARBINGER" or "ALIEN SHIP",
 		}, gui)
 		local back = make("Frame", { Position = UDim2.fromScale(0, 0.6), Size = UDim2.fromScale(1, 0.35), BackgroundColor3 = Color3.fromRGB(40, 0, 0) }, gui)
 		local bar = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = glow, BorderSizePixel = 0 }, back)
@@ -6326,8 +6326,9 @@ local function destroyShip(ship)
 		local data = playerData[player]
 		if data and player.Parent and total > 0 then
 			local share = amount / total
-			local cash = math.max(1, math.floor(payoutFor(player) * Config.Airship.RewardPayouts * math.min(1, share * 2)))
-			local uranium = math.max(20, math.floor(Config.Airship.RewardUranium * math.min(1, share * 2)))
+			local bonus = ship.Boss and Config.Airship.BossRewardMultiplier or 1
+			local cash = math.max(1, math.floor(payoutFor(player) * Config.Airship.RewardPayouts * bonus * math.min(1, share * 2)))
+			local uranium = math.max(20, math.floor(Config.Airship.RewardUranium * bonus * math.min(1, share * 2)))
 			data.Cash += cash
 			data.Uranium += uranium
 			data.ShipsDowned += 1
@@ -6367,11 +6368,12 @@ end
 local lastClick = {}
 local nextShipId = 0
 local function spawnShip(index, count, playerCount)
-	local maxHp = Config.Airship.BaseHP + Config.Airship.HPPerPlayer * playerCount
+	local boss = index == 1 -- the first ship of every attack is the boss
+	local maxHp = (Config.Airship.BaseHP + Config.Airship.HPPerPlayer * playerCount) * (boss and Config.Airship.BossHPMultiplier or 1)
 	local angle = (index / count) * math.pi * 2
-	local start = Vector3.new(math.cos(angle) * Config.RingRadius * 0.4, 130, math.sin(angle) * Config.RingRadius * 0.4)
-	local model, hull, bar, click, cannon = buildAirship(start)
-	local ship = { Model = model, Hull = hull, Bar = bar, Cannon = cannon, HP = maxHp, MaxHP = maxHp, Damage = {}, Ends = os.clock() + Config.Airship.Lifetime }
+	local start = Vector3.new(math.cos(angle) * Config.RingRadius * 0.4, boss and 160 or 130, math.sin(angle) * Config.RingRadius * 0.4)
+	local model, hull, bar, click, cannon = buildAirship(start, boss and "Harbinger" or nil)
+	local ship = { Model = model, Hull = hull, Bar = bar, Cannon = cannon, HP = maxHp, MaxHP = maxHp, Damage = {}, Ends = os.clock() + Config.Airship.Lifetime, Boss = boss }
 	table.insert(airships, ship)
 
 	nextShipId += 1
