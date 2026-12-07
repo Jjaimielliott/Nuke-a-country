@@ -627,6 +627,78 @@ end
 ---------------------------------------------------------------------------
 -- Building the base (placeholder shapes; Blender models will replace these)
 ---------------------------------------------------------------------------
+-- Blender models: imported into ReplicatedStorage > Models (Rocket, Reactor, Turret, Boat).
+-- Every caller falls back to the old block shapes when a model hasn't been imported yet.
+-- align "bottom" puts the model's base on anchorCF; "center" puts its middle there.
+local function placeModel(name, anchorCF, height, parent, align)
+	local folder = ReplicatedStorage:FindFirstChild("Models")
+	local template = folder and folder:FindFirstChild(name, true)
+	if not template then
+		return nil
+	end
+	local model = template:Clone()
+	if model:IsA("BasePart") then
+		local wrapper = Instance.new("Model")
+		wrapper.Name = name
+		model.Parent = wrapper
+		model = wrapper
+	end
+	for _, item in ipairs(model:GetDescendants()) do
+		if item:IsA("SurfaceAppearance") then
+			item:Destroy() -- let Color/Material show (skins recolour parts)
+		elseif item:IsA("BasePart") then
+			item.Anchored = true
+			item.CanCollide = false
+			item.CanQuery = false
+			item.CanTouch = false
+		end
+	end
+	local _, size = model:GetBoundingBox()
+	if height and size.Y > 0 then
+		model:ScaleTo(model:GetScale() * height / size.Y)
+	end
+	local bbCF, bbSize = model:GetBoundingBox()
+	local pivotOffset = bbCF:ToObjectSpace(model:GetPivot())
+	local target = align == "center" and anchorCF or anchorCF * CFrame.new(0, bbSize.Y / 2, 0)
+	model:PivotTo(target * pivotOffset)
+	model.Parent = parent
+	return model
+end
+
+-- colours: { PartName = { Color, Material } }
+local function paintModel(model, colours)
+	for _, part in ipairs(model:GetDescendants()) do
+		local look = part:IsA("BasePart") and colours[part.Name]
+		if look then
+			part.Color = look[1]
+			if look[2] then
+				part.Material = look[2]
+			end
+		end
+	end
+end
+
+local function weldModel(model, carrier)
+	for _, part in ipairs(model:GetDescendants()) do
+		if part:IsA("BasePart") then
+			weldTo(carrier, part)
+		end
+	end
+	model.Parent = carrier
+end
+
+local function rocketColours(skin)
+	local metal = Enum.Material.Metal
+	return {
+		Body = { skin.Body, metal },
+		Nose = { skin.Body, metal },
+		Band = { skin.Trail, Enum.Material.SmoothPlastic },
+		Band2 = { skin.Trail, Enum.Material.SmoothPlastic },
+		Fins = { skin.Trail, metal },
+		Badge = { skin.Trail, Enum.Material.Neon },
+	}
+end
+
 local function box(parent, size, position, color, material, extra)
 	local props = {
 		Anchored = true,
@@ -654,6 +726,12 @@ end
 
 -- A rocket standing on a launch pad (or flying). Coloured by skin.
 local function buildRocketModel(parent, base, skin)
+	local imported = placeModel("Rocket", CFrame.new(base), 19, parent)
+	if imported then
+		imported.Name = "Rocket"
+		paintModel(imported, rocketColours(skin))
+		return imported
+	end
 	local model = make("Model", { Name = "Rocket" }, parent)
 	cylinderUp(model, 16, 4, base + Vector3.new(0, 9, 0), skin.Body, Enum.Material.Metal)
 	cylinderUp(model, 2, 4.2, base + Vector3.new(0, 13, 0), skin.Trail, Enum.Material.Neon)
@@ -746,6 +824,23 @@ local function rebuildReactor(plot, data)
 	if level > 0 then
 		local height = 16 + math.min(level, 30) * 0.5
 		local width = 14 + math.min(level, 30) * 0.2
+		local tower = placeModel("Reactor", CFrame.new(p + Vector3.new(0, 1, 0)), height + 4, b.Folder)
+		if tower then
+			paintModel(tower, {
+				Tower = { Color3.fromRGB(215, 215, 220), Enum.Material.Concrete },
+				Stripe = { Color3.fromRGB(220, 50, 40), Enum.Material.SmoothPlastic },
+				Core = { Color3.fromRGB(80, 200, 255), Enum.Material.Neon },
+				Base = { Color3.fromRGB(70, 74, 80), Enum.Material.DiamondPlate },
+			})
+			local core = tower:FindFirstChild("Core", true)
+			if core then
+				make("PointLight", { Color = core.Color, Range = 40, Brightness = 4 }, core)
+			end
+			if b.Wrecked then
+				wreckVisual(b)
+			end
+			return
+		end
 		cylinderUp(b.Folder, height, width, p + Vector3.new(0, height / 2 + 1, 0), Color3.fromRGB(215, 215, 220), Enum.Material.Concrete)
 		local core = make("Part", {
 			Anchored = true,
@@ -815,7 +910,12 @@ local function rebuildAirDefense(plot, data)
 
 	for i = 1, math.min(data.Upgrades.AATurrets, #L.TURRET_SPOTS) do
 		local spot = plot.Origin + L.TURRET_SPOTS[i]
-		cylinderUp(b.Folder, 4, 7, spot + Vector3.new(0, 2, 0), Color3.fromRGB(70, 75, 70), Enum.Material.Metal)
+		local base = placeModel("TurretBase", CFrame.new(spot), 4, b.Folder)
+		if base then
+			paintModel(base, { TurretBase = { Color3.fromRGB(70, 75, 70), Enum.Material.Metal } })
+		else
+			cylinderUp(b.Folder, 4, 7, spot + Vector3.new(0, 2, 0), Color3.fromRGB(70, 75, 70), Enum.Material.Metal)
+		end
 		local headCFrame = CFrame.lookAt(spot + Vector3.new(0, 5.5, 0), spot + Vector3.new(0, 30, -40))
 		local head = make("Part", {
 			Name = "TurretHead",
@@ -825,7 +925,13 @@ local function rebuildAirDefense(plot, data)
 			Color = L.OLIVE,
 			Material = Enum.Material.Metal,
 		}, b.Folder)
-		for _, side in ipairs({ -0.9, 0.9 }) do
+		-- Blender head: housing centre sits 2.9 studs behind / 0.65 below the mesh centre
+		local headMesh = placeModel("TurretHead", headCFrame * CFrame.new(0, 0.65, -2.9), 4.1, nil, "center")
+		if headMesh then
+			head.Transparency = 1
+			weldModel(headMesh, head)
+		end
+		for _, side in ipairs(headMesh and {} or { -0.9, 0.9 }) do
 			weldTo(head, make("Part", {
 				Size = Vector3.new(0.6, 0.6, 6),
 				CFrame = headCFrame * CFrame.new(side, 0.3, -4.5),
@@ -1488,7 +1594,15 @@ local function makeMissile(cframe, skin)
 		Color = skin.Body,
 		Material = Enum.Material.Metal,
 	}, worldFolder)
-	make("Fire", { Size = 7, Heat = 0, Color = skin.Trail, SecondaryColor = skin.Blast }, missile)
+	-- the Blender rocket rides on the (now invisible) part, nose forward
+	local imported = placeModel("Rocket", cframe * CFrame.Angles(-math.rad(90), 0, 0) * CFrame.new(0, -6, 0), 12, nil)
+	if imported then
+		missile.Transparency = 1
+		paintModel(imported, rocketColours(skin))
+		weldModel(imported, missile)
+	end
+	local exhaust = make("Attachment", { Position = Vector3.new(0, 0, 6) }, missile)
+	make("Fire", { Size = 7, Heat = 0, Color = skin.Trail, SecondaryColor = skin.Blast }, exhaust)
 	make("PointLight", { Color = skin.Trail, Range = 20, Brightness = 3 }, missile)
 	return missile
 end
@@ -2161,6 +2275,12 @@ local function startBoatRaid(attacker, victim)
 
 	local boat = box(worldFolder, Vector3.new(7, 3, 20), from, Color3.fromRGB(90, 95, 100), Enum.Material.Metal, { CanCollide = false, CanQuery = false })
 	local cabin = box(worldFolder, Vector3.new(5, 3, 5), from + Vector3.new(0, 3, 2), Color3.fromRGB(200, 200, 205), Enum.Material.Metal, { CanCollide = false, CanQuery = false })
+	local boatModel = placeModel("Boat", boat.CFrame * CFrame.new(0, -1.5, 0), 7.5, nil)
+	if boatModel then
+		boat.Transparency = 1
+		cabin.Transparency = 1
+		weldModel(boatModel, boat)
+	end
 	make("Fire", { Size = 3, Heat = 0, Color = Color3.fromRGB(200, 230, 255) }, boat)
 	fire(R.Notify, attacker, "Sailing to " .. displayName(victim) .. "'s base...")
 
