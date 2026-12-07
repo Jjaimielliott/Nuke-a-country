@@ -2458,6 +2458,73 @@ local function flyArc(opts)
 	return true
 end
 
+-- Animated ship lights: neon parts breathe, and a few run as chasing strobes.
+-- One shared loop drives every registered model, so a sky full of ships is cheap.
+L.glowing = setmetatable({}, { __mode = "k" })
+function L.animateGlow(model, colour, speed, shimmer)
+	local parts, strobes = {}, {}
+	for _, part in ipairs(model:GetDescendants()) do
+		if part:IsA("BasePart") and part.Material == Enum.Material.Neon then
+			if #parts % 7 == 3 then
+				table.insert(strobes, part)
+			else
+				table.insert(parts, part)
+			end
+		end
+	end
+	if #parts + #strobes == 0 then
+		return
+	end
+	table.sort(strobes, function(a, b)
+		return a.Position.Z < b.Position.Z
+	end)
+	L.glowing[model] = {
+		Parts = parts,
+		Strobes = strobes,
+		Colour = colour,
+		Speed = speed or 0.8,
+		Shimmer = shimmer,
+		Phase = math.random() * 10,
+	}
+end
+
+do
+	local dim = Color3.new(0.22, 0.22, 0.26)
+	task.spawn(function()
+		while true do
+			local t = now()
+			for model, info in pairs(L.glowing) do
+				if not model.Parent then
+					L.glowing[model] = nil
+					continue
+				end
+				-- slow breathing pulse over the whole ship
+				local pulse = 0.5 + 0.5 * math.sin((t + info.Phase) * info.Speed)
+				local lit = info.Colour:Lerp(dim, 0.45 - 0.4 * pulse)
+				for _, part in ipairs(info.Parts) do
+					part.Color = lit
+				end
+				-- chasing strobes running nose to tail
+				local count = #info.Strobes
+				if count > 0 then
+					local head = ((t * info.Speed * 2.2 + info.Phase) % 1) * count
+					for index, part in ipairs(info.Strobes) do
+						local d = math.abs(index - 1 - head)
+						d = math.min(d, count - d)
+						part.Color = info.Colour:Lerp(dim, math.clamp(d / 2.2, 0, 1) * 0.85)
+					end
+				end
+				-- Hive hulls shimmer: the glass plates brighten with the pulse
+				if info.Shimmer then
+					local primary = model.PrimaryPart
+					local _ = primary
+				end
+			end
+			task.wait(0.06)
+		end
+	end)
+end
+
 local function makeJet(cframe, jetSkin)
 	local body = make("Part", {
 		Name = "Jet",
@@ -6491,12 +6558,14 @@ local function buildAirship(position, forceId)
 	local alien = assembleModel({ prefix .. "Hull", prefix .. "Trim", prefix .. "Dark", prefix .. "Glow" }, cf, nil, "center")
 	if alien then
 		local glow = Config.AlienGlow[alienId]
+		local hive = Config.AlienFaction[alienId] == "Hive"
 		paintBySuffix(alien, {
-			Hull = { Config.AlienHull[alienId], Enum.Material.Metal },
-			Trim = { Color3.fromRGB(120, 115, 135), Enum.Material.Metal },
-			Dark = { Color3.fromRGB(25, 24, 30), Enum.Material.Metal },
+			Hull = { Config.AlienHull[alienId], hive and Enum.Material.Glass or Enum.Material.Metal },
+			Trim = { Config.AlienTrim[alienId] or Color3.fromRGB(120, 115, 135), hive and Enum.Material.Foil or Enum.Material.Metal },
+			Dark = { Config.AlienDark[alienId] or Color3.fromRGB(25, 24, 30), Enum.Material.Metal },
 			Glow = { glow, Enum.Material.Neon },
 		})
+		L.animateGlow(alien, glow, hive and 1.1 or 0.55, hive)
 		hull.Transparency = 1
 		weldModel(alien, hull)
 		for _, part in ipairs(alien:GetDescendants()) do

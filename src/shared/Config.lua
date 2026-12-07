@@ -1031,23 +1031,48 @@ Config.BoatMaxTier = 10
 -- Enemy alien ships (event): one design picked at random per ship.
 -- Models: Alien_<Id>_<Hull|Trim|Glow|Dark>
 Config.AlienShips = { "Cruiser", "Blade", "Twinprong", "Pyramid", "Reaver", "Bloom" }
+-- Two factions. Hive ships are organic, purple and gold with plasma glow;
+-- the military ships are grey armoured battleships with blue drive light.
+Config.AlienFaction = {
+	Harbinger = "Hive", Reaver = "Hive", Blade = "Hive", Bloom = "Hive",
+	Cruiser = "Navy", Twinprong = "Navy", Pyramid = "Navy",
+}
 Config.AlienHull = {
-	Harbinger = Color3.fromRGB(70, 35, 95), -- the boss
-	Cruiser = Color3.fromRGB(85, 60, 120),
-	Blade = Color3.fromRGB(60, 50, 95),
-	Twinprong = Color3.fromRGB(150, 150, 155),
-	Pyramid = Color3.fromRGB(30, 30, 34),
-	Reaver = Color3.fromRGB(35, 33, 36),
-	Bloom = Color3.fromRGB(50, 60, 130),
+	Harbinger = Color3.fromRGB(48, 26, 72), -- the boss
+	Reaver = Color3.fromRGB(42, 24, 66),
+	Blade = Color3.fromRGB(52, 30, 82),
+	Bloom = Color3.fromRGB(38, 22, 60),
+	Cruiser = Color3.fromRGB(96, 104, 112),
+	Twinprong = Color3.fromRGB(128, 134, 138),
+	Pyramid = Color3.fromRGB(44, 47, 52),
+}
+-- "Trim": gold on Hive ships, gunmetal on Navy ones
+Config.AlienTrim = {
+	Harbinger = Color3.fromRGB(214, 172, 86),
+	Reaver = Color3.fromRGB(222, 180, 92),
+	Blade = Color3.fromRGB(206, 166, 84),
+	Bloom = Color3.fromRGB(230, 190, 100),
+	Cruiser = Color3.fromRGB(150, 156, 162),
+	Twinprong = Color3.fromRGB(168, 174, 178),
+	Pyramid = Color3.fromRGB(96, 100, 106),
+}
+Config.AlienDark = {
+	Harbinger = Color3.fromRGB(22, 14, 34),
+	Reaver = Color3.fromRGB(20, 13, 32),
+	Blade = Color3.fromRGB(24, 15, 38),
+	Bloom = Color3.fromRGB(18, 12, 30),
+	Cruiser = Color3.fromRGB(52, 56, 62),
+	Twinprong = Color3.fromRGB(62, 66, 70),
+	Pyramid = Color3.fromRGB(24, 26, 30),
 }
 Config.AlienGlow = {
-	Harbinger = Color3.fromRGB(60, 255, 200),
-	Cruiser = Color3.fromRGB(90, 200, 255),
-	Blade = Color3.fromRGB(180, 90, 255),
-	Twinprong = Color3.fromRGB(255, 70, 70),
-	Pyramid = Color3.fromRGB(255, 200, 90),
-	Reaver = Color3.fromRGB(255, 40, 50),
-	Bloom = Color3.fromRGB(255, 150, 40),
+	Harbinger = Color3.fromRGB(190, 110, 255),
+	Reaver = Color3.fromRGB(175, 95, 255),
+	Blade = Color3.fromRGB(205, 130, 255),
+	Bloom = Color3.fromRGB(160, 90, 255),
+	Cruiser = Color3.fromRGB(90, 170, 255),
+	Twinprong = Color3.fromRGB(120, 200, 255),
+	Pyramid = Color3.fromRGB(70, 150, 255),
 }
 
 return Config
