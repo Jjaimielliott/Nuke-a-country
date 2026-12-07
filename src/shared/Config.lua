@@ -314,6 +314,8 @@ Config.WheelPrizes = {
 	{ Kind = "RocketSkin", Id = "ClockworkRelic", Weight = 0.5 },
 	{ Kind = "RocketSkin", Id = "CrimsonSwarm", Weight = 0.2 },
 	{ Kind = "RocketSkin", Id = "Wyrmfire", Weight = 0.2 },
+	{ Kind = "JetSkin", Id = "Modular", Weight = 0.5 },
+	{ Kind = "JetSkin", Id = "Aurum", Weight = 0.15 },
 	{ Kind = "CountrySkin", Id = "NeonCity", Weight = 0.6 },
 	{ Kind = "Special", Id = "Barrage", Weight = 0.6, Rarity = "Legendary" },
 	{ Kind = "Special", Id = "Hannibal", Weight = 0.15, Rarity = "Legendary" },
@@ -372,6 +374,8 @@ function Config.DefaultData()
 		WarWins = 0,
 		ShipsDowned = 0,
 		TurretTypes = { Bulwark = true },
+		JetSkins = { Classic = true },
+		EquippedJet = "Classic",
 		EquippedTurret = "Bulwark",
 		Buildings = {}, -- [building id] = { HP, Wrecked } so damage carries over
 		Session = nil, -- { Job, Time } server lock so two servers never overwrite each other
@@ -635,11 +639,24 @@ Config.TierTrim = {
 -- Reactor: 10 designs (new one every 10 levels). Boat: 5 designs (every 10 levels).
 Config.ReactorTierLevels = 10
 Config.ReactorMaxTier = 10
+-- warm yellow-white core like the generator pictures, getting hotter and brighter with tier
 Config.ReactorGlow = {
-	Color3.fromRGB(80, 200, 255), Color3.fromRGB(80, 200, 255), Color3.fromRGB(80, 255, 160), Color3.fromRGB(80, 255, 160),
-	Color3.fromRGB(120, 255, 80), Color3.fromRGB(255, 220, 60), Color3.fromRGB(255, 140, 40), Color3.fromRGB(255, 70, 70),
-	Color3.fromRGB(200, 80, 255), Color3.fromRGB(255, 255, 255),
+	Color3.fromRGB(255, 225, 140), Color3.fromRGB(255, 228, 145), Color3.fromRGB(255, 230, 150), Color3.fromRGB(255, 232, 160),
+	Color3.fromRGB(255, 236, 170), Color3.fromRGB(255, 240, 180), Color3.fromRGB(255, 244, 195), Color3.fromRGB(255, 248, 210),
+	Color3.fromRGB(255, 251, 228), Color3.fromRGB(255, 255, 245),
 }
+-- Airstrike jet skins (Shop > SKINS). Models: Jet_<Id>_<Body|Trim|Dark|Glow>. Classic = the basic block jet.
+Config.JetSkinOrder = { "Classic", "Striker", "Dropship", "Specter", "Crystal", "Modular", "Aurum" }
+Config.JetSkins = {
+	Classic = { Name = "Classic", Rarity = "Common", Body = Color3.fromRGB(100, 110, 100), Trail = Color3.fromRGB(85, 95, 85), Glow = Color3.fromRGB(120, 170, 255) },
+	Striker = { Name = "Striker", Rarity = "Rare", Body = Color3.fromRGB(180, 180, 185), Trail = Color3.fromRGB(180, 40, 40), Glow = Color3.fromRGB(255, 150, 80), CashPrice = 50000 },
+	Dropship = { Name = "Dropship", Rarity = "Rare", Body = Color3.fromRGB(140, 145, 148), Trail = Color3.fromRGB(100, 105, 110), Glow = Color3.fromRGB(120, 200, 255), CashPrice = 80000 },
+	Specter = { Name = "Specter", Rarity = "Epic", Body = Color3.fromRGB(55, 62, 80), Trail = Color3.fromRGB(80, 85, 100), Glow = Color3.fromRGB(235, 240, 255), CashPrice = 250000 },
+	Crystal = { Name = "Crystal Fang", Rarity = "Epic", Body = Color3.fromRGB(20, 30, 36), Trail = Color3.fromRGB(30, 50, 60), Glow = Color3.fromRGB(80, 255, 220), CashPrice = 400000 },
+	Modular = { Name = "Modular", Rarity = "Legendary", Body = Color3.fromRGB(40, 80, 160), Trail = Color3.fromRGB(80, 90, 130), Glow = Color3.fromRGB(190, 90, 255) },
+	Aurum = { Name = "Aurum Needle", Rarity = "Mythic", Body = Color3.fromRGB(235, 235, 242), Trail = Color3.fromRGB(220, 175, 50), Glow = Color3.fromRGB(90, 180, 255) },
+}
+
 Config.BoatTierLevels = 10
 Config.BoatMaxTier = 10
 

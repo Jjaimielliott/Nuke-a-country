@@ -596,6 +596,8 @@ local function buildState(player)
 		EquippedRocket = data.EquippedRocket,
 		EquippedCountry = data.EquippedCountry,
 		TurretTypes = data.TurretTypes,
+		JetSkins = data.JetSkins,
+		EquippedJet = data.EquippedJet,
 		EquippedTurret = data.EquippedTurret,
 	}
 	if extraState then
@@ -1001,12 +1003,14 @@ local function rebuildAirDefense(plot, data)
 		HeadTrim = { Config.TierTrim[tier], Enum.Material.Metal },
 		Gun = { Color3.fromRGB(30, 30, 34), Enum.Material.Metal },
 		Glow = { typeInfo.Glow, Enum.Material.Neon },
+		BaseGlow = { typeInfo.Glow, Enum.Material.Neon },
+		Coil = { typeInfo.Glow, Enum.Material.Neon },
 	}
 	plot.TurretTracer = typeInfo.Tracer
 	for i = 1, math.min(data.Upgrades.AATurrets, #L.TURRET_SPOTS) do
 		local spot = plot.Origin + L.TURRET_SPOTS[i]
-		local tieredBase = assembleModel({ prefix .. "Base", prefix .. "BaseTrim" }, CFrame.new(spot), b.Folder)
-		local tieredHead = tieredBase and assembleModel({ prefix .. "Head", prefix .. "HeadTrim", prefix .. "Gun", prefix .. "Glow" }, CFrame.new(), nil, "center")
+		local tieredBase = assembleModel({ prefix .. "Base", prefix .. "BaseTrim", prefix .. "BaseGlow" }, CFrame.new(spot), b.Folder)
+		local tieredHead = tieredBase and assembleModel({ prefix .. "Head", prefix .. "HeadTrim", prefix .. "Gun", prefix .. "Glow", prefix .. "Coil1", prefix .. "Coil2", prefix .. "Coil3" }, CFrame.new(), nil, "center")
 		if tieredHead then
 			paintBySuffix(tieredBase, looks)
 			paintBySuffix(tieredHead, looks)
@@ -1171,12 +1175,14 @@ local function buildBoatModel(data, anchorCF, parent)
 	local prefix = "Boat_T" .. tier .. "_"
 	local model = assembleModel({ prefix .. "Hull", prefix .. "Deck", prefix .. "Super", prefix .. "Gun", prefix .. "Glow" }, anchorCF, parent)
 	if model then
+		local future = tier >= 6
 		paintBySuffix(model, {
-			Hull = { Color3.fromRGB(80, 86, 94), Enum.Material.Metal },
-			Deck = { Color3.fromRGB(120, 95, 70), Enum.Material.WoodPlanks },
-			Super = { Color3.fromRGB(215, 218, 222), Enum.Material.Metal },
+			-- warship grey + wooden decks, then dark gunmetal sci-fi hulls with blue engine glow
+			Hull = { future and Color3.fromRGB(55, 58, 66) or Color3.fromRGB(96, 102, 110), Enum.Material.Metal },
+			Deck = future and { Color3.fromRGB(40, 42, 48), Enum.Material.DiamondPlate } or { Color3.fromRGB(120, 95, 70), Enum.Material.WoodPlanks },
+			Super = { future and Color3.fromRGB(125, 118, 108) or Color3.fromRGB(205, 208, 212), Enum.Material.Metal },
 			Gun = { Color3.fromRGB(35, 36, 40), Enum.Material.Metal },
-			Glow = { Color3.fromRGB(80, 220, 255), Enum.Material.Neon },
+			Glow = { Color3.fromRGB(80, 190, 255), Enum.Material.Neon },
 		})
 		return model
 	end
@@ -1930,7 +1936,7 @@ local function flyArc(opts)
 	return true
 end
 
-local function makeJet(cframe)
+local function makeJet(cframe, jetSkin)
 	local body = make("Part", {
 		Name = "Jet",
 		Anchored = true,
@@ -1944,11 +1950,28 @@ local function makeJet(cframe)
 	}, worldFolder)
 	weldTo(body, make("Part", { Size = Vector3.new(18, 0.6, 5), CFrame = cframe * CFrame.new(0, 0, 1), Color = Color3.fromRGB(85, 95, 85), Material = Enum.Material.Metal }, body))
 	weldTo(body, make("Part", { Size = Vector3.new(0.6, 4, 3), CFrame = cframe * CFrame.new(0, 2, 6.5), Color = Color3.fromRGB(85, 95, 85), Material = Enum.Material.Metal }, body))
-	make("Fire", { Size = 3, Heat = 0, Color = Color3.fromRGB(120, 170, 255) }, body)
+	local skinId = jetSkin and jetSkin.Id
+	local model = skinId and skinId ~= "Classic" and assembleModel({ "Jet_" .. skinId .. "_Body", "Jet_" .. skinId .. "_Trim", "Jet_" .. skinId .. "_Dark", "Jet_" .. skinId .. "_Glow" }, cframe, nil, "center")
+	if model then
+		for _, part in ipairs(body:GetDescendants()) do
+			if part:IsA("BasePart") then
+				part.Transparency = 1
+			end
+		end
+		body.Transparency = 1
+		paintBySuffix(model, {
+			Body = { jetSkin.Body, Enum.Material.Metal },
+			Trim = { jetSkin.Trail, Enum.Material.Metal },
+			Dark = { Color3.fromRGB(25, 26, 30), Enum.Material.Glass },
+			Glow = { jetSkin.Glow, Enum.Material.Neon },
+		})
+		weldModel(model, body)
+	end
+	make("Fire", { Size = 3, Heat = 0, Color = jetSkin and jetSkin.Glow or Color3.fromRGB(120, 170, 255) }, body)
 	return body
 end
 
-local function flyJet(target, direction, victimPlot, interceptChance)
+local function flyJet(target, direction, victimPlot, interceptChance, jetSkin)
 	local flat = Vector3.new(direction.X, 0, direction.Z)
 	local dir = flat.Magnitude > 0.01 and flat.Unit or Vector3.new(1, 0, 0)
 	local altitude = Vector3.new(0, 110, 0)
@@ -1957,7 +1980,7 @@ local function flyJet(target, direction, victimPlot, interceptChance)
 	local duration = 3
 	local intercepted = victimPlot ~= nil and math.random() < (interceptChance or 0)
 	local stopAt = intercepted and (0.25 + math.random() * 0.15) or 1
-	local jet = makeJet(CFrame.lookAt(from, to))
+	local jet = makeJet(CFrame.lookAt(from, to), jetSkin)
 
 	task.spawn(function()
 		local startTime = os.clock()
@@ -2254,7 +2277,10 @@ local function runStrike(player, id, targetPlot)
 			local target = cityPoint(targetPlot)
 			local hit
 			if id == "Airstrike" then
-				hit = flyJet(target, Vector3.new(1, 0, -0.4), victim and targetPlot or nil, chance)
+				local jetId = Config.JetSkins[data.EquippedJet] and data.EquippedJet or "Classic"
+				local jetSkin = table.clone(Config.JetSkins[jetId])
+				jetSkin.Id = jetId
+				hit = flyJet(target, Vector3.new(1, 0, -0.4), victim and targetPlot or nil, chance, jetSkin)
 			else
 				local from = plot.Pads[math.random(1, #plot.Pads)].Top
 				local distance = (target - from).Magnitude
@@ -3065,6 +3091,9 @@ local function prizeInfo(prize, player)
 	elseif prize.Kind == "CountrySkin" then
 		local skin = Config.CountrySkins[prize.Id]
 		return skin.Name .. " Country", skin.Rarity
+	elseif prize.Kind == "JetSkin" then
+		local skin = Config.JetSkins[prize.Id]
+		return skin.Name .. " Jet", skin.Rarity
 	elseif prize.Kind == "Special" then
 		return Config.Specials[prize.Id].Name, prize.Rarity
 	end
@@ -3122,6 +3151,13 @@ local function spin(player)
 		else
 			data.CountrySkins[prize.Id] = true
 		end
+	elseif prize.Kind == "JetSkin" then
+		if data.JetSkins[prize.Id] then
+			duplicate = true
+			data.Cash += payoutFor(player) * Config.DuplicatePayouts[rarity]
+		else
+			data.JetSkins[prize.Id] = true
+		end
 	elseif prize.Kind == "Special" then
 		data.Specials[prize.Id] += 1
 	end
@@ -3147,6 +3183,8 @@ local function equipSkin(player, kind, id)
 	elseif kind == "Country" and data.CountrySkins[id] and Config.CountrySkins[id] then
 		data.EquippedCountry = id
 		buildCountry(plot, data)
+	elseif kind == "Jet" and data.JetSkins[id] and Config.JetSkins[id] then
+		data.EquippedJet = id
 	else
 		return false, "You don't own that skin yet."
 	end
@@ -3159,8 +3197,8 @@ local function buySkin(player, kind, id)
 	if not data or type(id) ~= "string" then
 		return false, "Still loading..."
 	end
-	local skin = kind == "Rocket" and Config.RocketSkins[id] or (kind == "Country" and Config.CountrySkins[id]) or nil
-	local owned = kind == "Rocket" and data.RocketSkins or data.CountrySkins
+	local skin = kind == "Rocket" and Config.RocketSkins[id] or (kind == "Country" and Config.CountrySkins[id]) or (kind == "Jet" and Config.JetSkins[id]) or nil
+	local owned = kind == "Rocket" and data.RocketSkins or (kind == "Jet" and data.JetSkins or data.CountrySkins)
 	if not skin then
 		return false, "Unknown skin."
 	end
@@ -3350,6 +3388,10 @@ local function loadData(player)
 		end
 		mergeFlags(data.CountrySkins, saved.CountrySkins, Config.CountrySkins)
 		mergeFlags(data.TurretTypes, saved.TurretTypes, Config.TurretTypes)
+		mergeFlags(data.JetSkins, saved.JetSkins, Config.JetSkins)
+		if not data.JetSkins[data.EquippedJet] then
+			data.EquippedJet = "Classic"
+		end
 		if not data.TurretTypes[data.EquippedTurret] then
 			data.EquippedTurret = "Bulwark"
 		end

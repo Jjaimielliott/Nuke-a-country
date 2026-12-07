@@ -535,11 +535,11 @@ local function addSkinRows(kind, order, skins, startOrder)
 		}, row)
 		corner(swatch, 20)
 		outline(swatch, skin.Trail or (skin.Buildings and skin.Buildings[1]) or WHITE, 4)
-		title.Text = skin.Name .. (kind == "Rocket" and " Rocket" or " Country")
+		title.Text = skin.Name .. (kind == "Rocket" and " Rocket" or (kind == "Jet" and " Jet" or " Country"))
 		title.TextColor3 = Config.Rarities[skin.Rarity]
 		skinRows[kind .. id] = { Kind = kind, Id = id, Skin = skin, Desc = desc, Button = actionButton }
 		actionButton.Activated:Connect(function()
-			local owned = kind == "Rocket" and state.RocketSkins[id] or (kind == "Country" and state.CountrySkins[id])
+			local owned = kind == "Rocket" and state.RocketSkins[id] or (kind == "Country" and state.CountrySkins[id]) or (kind == "Jet" and state.JetSkins and state.JetSkins[id])
 			local ok, message
 			if owned then
 				ok, message = R.EquipSkinRemote:InvokeServer(kind, id)
@@ -556,6 +556,7 @@ local function addSkinRows(kind, order, skins, startOrder)
 end
 addSkinRows("Rocket", Config.RocketSkinOrder, Config.RocketSkins, 0)
 addSkinRows("Country", Config.CountrySkinOrder, Config.CountrySkins, 100)
+addSkinRows("Jet", Config.JetSkinOrder, Config.JetSkins, 200)
 
 -- CLAN
 local clanStatus = text({ Position = UDim2.fromOffset(24, 6), Size = UDim2.new(1, -48, 0, 30), Font = Enum.Font.GothamBlack, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = GOLD }, pages.CLAN)
@@ -699,6 +700,8 @@ for _, prize in ipairs(Config.WheelPrizes) do
 		name = Config.RocketSkins[prize.Id].Name .. " Rocket"
 	elseif prize.Kind == "CountrySkin" then
 		name = Config.CountrySkins[prize.Id].Name .. " Country"
+	elseif prize.Kind == "JetSkin" then
+		name = Config.JetSkins[prize.Id].Name .. " Jet"
 	elseif prize.Kind == "Special" then
 		name = Config.Specials[prize.Id].Name
 	elseif prize.Kind == "Uranium" then
@@ -1356,8 +1359,8 @@ local function refresh()
 	end
 
 	for _, row in pairs(skinRows) do
-		local owned = row.Kind == "Rocket" and state.RocketSkins[row.Id] or (row.Kind == "Country" and state.CountrySkins[row.Id])
-		local equipped = (row.Kind == "Rocket" and state.EquippedRocket or state.EquippedCountry) == row.Id
+		local owned = row.Kind == "Rocket" and state.RocketSkins[row.Id] or (row.Kind == "Country" and state.CountrySkins[row.Id]) or (row.Kind == "Jet" and state.JetSkins and state.JetSkins[row.Id])
+		local equipped = (row.Kind == "Rocket" and state.EquippedRocket or (row.Kind == "Jet" and state.EquippedJet or state.EquippedCountry)) == row.Id
 		row.Desc.Text = row.Skin.Rarity .. (owned and "  •  owned" or (row.Skin.CashPrice and "" or "  •  wheel only"))
 		if equipped then
 			row.Button.Text = "EQUIPPED"
