@@ -852,6 +852,29 @@ local function buildRocketModel(parent, base, skin)
 	return model
 end
 
+-- Blender building model (Building_<Id>_<Body|Trim|Dark|Glow>) standing on `spot`,
+-- painted with `looks`. Returns nil if it hasn't been imported (block fallback).
+function L.buildingModel(id, spot, parent, looks)
+	local prefix = "Building_" .. id .. "_"
+	local model = assembleModel({ prefix .. "Body", prefix .. "Trim", prefix .. "Dark", prefix .. "Glow" }, CFrame.new(spot), parent, "bottom")
+	if not model then
+		return nil
+	end
+	paintBySuffix(model, looks)
+	for _, part in ipairs(model:GetDescendants()) do
+		if part:IsA("BasePart") then
+			part.CanCollide = not string.find(part.Name, "_Glow$")
+		end
+	end
+	return model
+end
+L.METAL = {
+	Body = { Color3.fromRGB(96, 104, 92), Enum.Material.Metal },
+	Trim = { Color3.fromRGB(230, 140, 40), Enum.Material.Metal },
+	Dark = { Color3.fromRGB(35, 37, 42), Enum.Material.Metal },
+	Glow = { Color3.fromRGB(80, 220, 255), Enum.Material.Neon },
+}
+
 local function rebuildLaunch(plot, data)
 	local b = plot.B.Launch
 	b.Folder:ClearAllChildren()
@@ -862,12 +885,16 @@ local function rebuildLaunch(plot, data)
 
 	-- control console
 	local _ = o
-	box(b.Folder, Vector3.new(10, 4, 6), L.at(plot, "Launch", L.LAUNCH_SPOT) + Vector3.new(0, 2, 0), Color3.fromRGB(60, 64, 72), Enum.Material.DiamondPlate)
-	box(b.Folder, Vector3.new(8, 2, 1), L.at(plot, "Launch", L.LAUNCH_SPOT) + Vector3.new(0, 5, -2.2), Color3.fromRGB(40, 200, 255), Enum.Material.Neon)
+	if not L.buildingModel("Launch", L.at(plot, "Launch", L.LAUNCH_SPOT), b.Folder, L.METAL) then
+		box(b.Folder, Vector3.new(10, 4, 6), L.at(plot, "Launch", L.LAUNCH_SPOT) + Vector3.new(0, 2, 0), Color3.fromRGB(60, 64, 72), Enum.Material.DiamondPlate)
+		box(b.Folder, Vector3.new(8, 2, 1), L.at(plot, "Launch", L.LAUNCH_SPOT) + Vector3.new(0, 5, -2.2), Color3.fromRGB(40, 200, 255), Enum.Material.Neon)
+	end
 
 	for i = 1, Config.SiloCount(data) do
 		local p = L.at(plot, "Launch", L.PAD_SPOTS[i])
-		box(b.Folder, Vector3.new(16, 1.5, 16), p + Vector3.new(0, 0.75, 0), Color3.fromRGB(40, 42, 48), Enum.Material.DiamondPlate)
+		if not L.buildingModel("LaunchPad", p, b.Folder, L.METAL) then
+			box(b.Folder, Vector3.new(16, 1.5, 16), p + Vector3.new(0, 0.75, 0), Color3.fromRGB(40, 42, 48), Enum.Material.DiamondPlate)
+		end
 		local light = box(b.Folder, Vector3.new(16.4, 0.4, 16.4), p + Vector3.new(0, 1.4, 0), Color3.fromRGB(255, 60, 60), Enum.Material.Neon, { CanCollide = false })
 		local rocket = buildRocketModel(b.Folder, p + Vector3.new(0, 1.5, 0), skin)
 		table.insert(plot.Pads, { Top = p + Vector3.new(0, 20, 0), Light = light, Rocket = rocket })
@@ -984,6 +1011,17 @@ local function rebuildBank(plot, data)
 	b.Folder:ClearAllChildren()
 	b.Saved = {}
 	local p = L.at(plot, "Bank", L.BANK_SPOT)
+	if L.buildingModel("Bank", p, b.Folder, {
+		Body = { Color3.fromRGB(235, 235, 228), Enum.Material.Marble },
+		Trim = { Color3.fromRGB(215, 175, 70), Enum.Material.Metal },
+		Dark = { Color3.fromRGB(60, 55, 50), Enum.Material.Metal },
+		Glow = { Color3.fromRGB(255, 200, 60), Enum.Material.Neon },
+	}) then
+		if b.Wrecked then
+			wreckVisual(b)
+		end
+		return
+	end
 	box(b.Folder, Vector3.new(18, 1, 12), p + Vector3.new(0, 0.5, 0), Color3.fromRGB(200, 200, 195), Enum.Material.Marble)
 	box(b.Folder, Vector3.new(16, 9, 10), p + Vector3.new(0, 5.5, 0), Color3.fromRGB(235, 235, 228), Enum.Material.Marble)
 	make("WedgePart", {
@@ -1015,7 +1053,9 @@ local function rebuildAirDefense(plot, data)
 	b.Saved = {}
 	plot.Turrets = {}
 	local p = L.at(plot, "AirDefense", L.AIR_HQ_SPOT)
-	box(b.Folder, Vector3.new(8, 6, 8), p + Vector3.new(0, 3, 0), Color3.fromRGB(70, 80, 70), Enum.Material.Metal)
+	if not L.buildingModel("AirDefense", p, b.Folder, L.METAL) then
+		box(b.Folder, Vector3.new(8, 6, 8), p + Vector3.new(0, 3, 0), Color3.fromRGB(70, 80, 70), Enum.Material.Metal)
+	end
 	local dish = make("Part", {
 		Anchored = true,
 		Shape = Enum.PartType.Cylinder,
@@ -1138,6 +1178,31 @@ local function buildSoldier(plot, i)
 	piece(Vector3.new(1.2, 1.2, 1.2), CFrame.new(0, 1.6, 0), Color3.fromRGB(205, 160, 125))
 	piece(Vector3.new(1.5, 0.7, 1.5), CFrame.new(0, 2.3, 0), Color3.fromRGB(70, 85, 50), Enum.Material.Metal)
 	piece(Vector3.new(0.4, 0.4, 3), CFrame.new(0.9, 0, -1.2), Color3.fromRGB(30, 30, 30), Enum.Material.Metal)
+	-- Blender soldier if imported: hide the blocks, weld the meshes to the torso
+	local soldierModel = assembleModel({ "Soldier_Body", "Soldier_Trim", "Soldier_Dark", "Soldier_Skin" }, CFrame.new(p) * facing.Rotation, nil, "bottom")
+	if soldierModel then
+		paintBySuffix(soldierModel, {
+			Body = { Color3.fromRGB(85, 100, 60), Enum.Material.Fabric },
+			Trim = { Color3.fromRGB(60, 70, 45), Enum.Material.Fabric },
+			Dark = { Color3.fromRGB(30, 30, 30), Enum.Material.Metal },
+			Skin = { Color3.fromRGB(205, 160, 125), Enum.Material.SmoothPlastic },
+		})
+		torso.Transparency = 1
+		for _, child in ipairs(torso:GetChildren()) do
+			if child:IsA("BasePart") then
+				child.Transparency = 1
+			end
+		end
+		for _, part in ipairs(soldierModel:GetDescendants()) do
+			if part:IsA("BasePart") then
+				part.Anchored = false
+				part.Massless = true
+				part.CanQuery = true
+				weldTo(torso, part)
+			end
+		end
+		soldierModel.Parent = torso
+	end
 
 	local patrol = TweenInfo.new(2 + math.random() * 2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
 	local tween = TweenService:Create(torso, patrol, { CFrame = facing * CFrame.new(3, 0, 0) })
@@ -1171,11 +1236,41 @@ local function buildTroopTurret(plot, spot)
 		Material = Enum.Material.Metal,
 	}, head))
 	barrel.CanQuery = true
+	local looks = {
+		Body = { Color3.fromRGB(150, 60, 50), Enum.Material.Metal },
+		Trim = { Color3.fromRGB(60, 62, 66), Enum.Material.Metal },
+		Dark = { Color3.fromRGB(30, 30, 32), Enum.Material.Metal },
+		Glow = { Color3.fromRGB(255, 80, 60), Enum.Material.Neon },
+	}
+	local baseModel = assembleModel({ "TroopTurret_Base_Body", "TroopTurret_Base_Trim", "TroopTurret_Base_Dark" }, CFrame.new(p), plot.DefenseFolder, "bottom")
+	local headModel = assembleModel({ "TroopTurret_Head_Body", "TroopTurret_Head_Trim", "TroopTurret_Head_Dark", "TroopTurret_Head_Glow" }, headCFrame, nil, "center")
+	if baseModel and headModel then
+		paintBySuffix(baseModel, looks)
+		paintBySuffix(headModel, looks)
+		base.Transparency = 1
+		head.Transparency = 1
+		barrel.Transparency = 1
+		for _, part in ipairs(headModel:GetDescendants()) do
+			if part:IsA("BasePart") then
+				part.Anchored = false
+				part.Massless = true
+				part.CanQuery = true
+				weldTo(head, part)
+				defenseByPart[part] = nil -- registered below with the record
+			end
+		end
+		headModel.Parent = head
+	end
 	local record = { Kind = "TroopTurret", Plot = plot, Root = head, Health = Config.TroopTurretHealth, NextShot = 0 }
 	table.insert(plot.TroopTurrets, record)
 	defenseByPart[head] = record
 	defenseByPart[barrel] = record
 	defenseByPart[base] = record
+	for _, part in ipairs(head:GetDescendants()) do
+		if part:IsA("BasePart") then
+			defenseByPart[part] = record -- Blender head meshes are shootable too
+		end
+	end
 end
 
 local function rebuildBarracks(plot, data)
@@ -1183,11 +1278,18 @@ local function rebuildBarracks(plot, data)
 	b.Folder:ClearAllChildren()
 	b.Saved = {}
 	local p = L.at(plot, "Barracks", L.BARRACKS_SPOT)
-	box(b.Folder, Vector3.new(18, 7, 10), p + Vector3.new(0, 3.5, 0), Color3.fromRGB(95, 105, 75), Enum.Material.Concrete)
-	box(b.Folder, Vector3.new(19, 1, 11), p + Vector3.new(0, 7.5, 0), Color3.fromRGB(70, 80, 55), Enum.Material.Metal)
-	box(b.Folder, Vector3.new(4, 5, 0.4), p + Vector3.new(0, 2.5, -5.1), Color3.fromRGB(40, 40, 40))
-	cylinderUp(b.Folder, 12, 0.4, p + Vector3.new(8, 13, 0), Color3.fromRGB(200, 200, 200), Enum.Material.Metal)
-	box(b.Folder, Vector3.new(0.2, 2.5, 4), p + Vector3.new(8, 17.5, 2), Color3.fromRGB(200, 40, 40))
+	if not L.buildingModel("Barracks", p, b.Folder, {
+		Body = { Color3.fromRGB(95, 105, 75), Enum.Material.CorrodedMetal },
+		Trim = { Color3.fromRGB(165, 150, 110), Enum.Material.Fabric },
+		Dark = { Color3.fromRGB(40, 42, 38), Enum.Material.Metal },
+		Glow = { Color3.fromRGB(255, 70, 60), Enum.Material.Neon },
+	}) then
+		box(b.Folder, Vector3.new(18, 7, 10), p + Vector3.new(0, 3.5, 0), Color3.fromRGB(95, 105, 75), Enum.Material.Concrete)
+		box(b.Folder, Vector3.new(19, 1, 11), p + Vector3.new(0, 7.5, 0), Color3.fromRGB(70, 80, 55), Enum.Material.Metal)
+		box(b.Folder, Vector3.new(4, 5, 0.4), p + Vector3.new(0, 2.5, -5.1), Color3.fromRGB(40, 40, 40))
+		cylinderUp(b.Folder, 12, 0.4, p + Vector3.new(8, 13, 0), Color3.fromRGB(200, 200, 200), Enum.Material.Metal)
+		box(b.Folder, Vector3.new(0.2, 2.5, 4), p + Vector3.new(8, 17.5, 2), Color3.fromRGB(200, 40, 40))
+	end
 
 	clearDefenseParts(plot)
 	plot.DefenseFolder:ClearAllChildren()
@@ -1318,7 +1420,9 @@ local function buildCity(target, level, skin, practice)
 	end
 
 	local fill = practice and 0.8 or math.min(0.95, 0.45 + level * 0.06)
-	local spacing = 13
+	local spacing = 15
+	local cityModels = ReplicatedStorage:FindFirstChild("Models") and ReplicatedStorage.Models:FindFirstChild("City_House_Body", true)
+	local variants = ({ { "House", "Cottage", "Shop" }, { "Office", "OfficeB", "Shop" }, { "TowerRound", "TowerStep", "OfficeB" }, { "Spire", "Twin", "TowerRound" } })[style]
 	for gx = -half + 7.5, half - 7.5, spacing do
 		for gz = -half + 7.5, half - 7.5, spacing do
 			if inCityRing(gx, gz, practice) and math.abs(math.abs(gx) - L.ROAD) > 4 and math.abs(math.abs(gz) - L.ROAD) > 4 and rng:NextNumber() < fill then
@@ -1326,6 +1430,28 @@ local function buildCity(target, level, skin, practice)
 				local g = base.Y
 				local w = rng:NextNumber(6.5, 9.5)
 				local first = #target.Buildings + 1
+				if cityModels and rng:NextNumber() > 0.15 then
+					-- Blender building (already player-sized)
+					local id = variants[rng:NextInteger(1, #variants)]
+					local prefix = "City_" .. id .. "_"
+					local yaw = CFrame.Angles(0, math.rad(rng:NextInteger(0, 3) * 90), 0)
+					local model = assembleModel({ prefix .. "Body", prefix .. "Glass", prefix .. "Trim", prefix .. "Dark", prefix .. "Glow" }, CFrame.new(base) * yaw, target.CountryFolder, "bottom")
+					if model then
+						paintBySuffix(model, {
+							Body = { wall(), concreteMat },
+							Glass = { glass, Enum.Material.Glass },
+							Trim = { style == 1 and Color3.fromRGB(150, 70, 55) or Color3.fromRGB(120, 120, 125), style == 1 and Enum.Material.Slate or Enum.Material.Metal },
+							Dark = { Color3.fromRGB(60, 50, 45), Enum.Material.Wood },
+							Glow = { style == 1 and Color3.fromRGB(255, 210, 120) or accent, Enum.Material.Neon },
+						})
+						for _, part in ipairs(model:GetDescendants()) do
+							if part:IsA("BasePart") then
+								table.insert(target.Buildings, { Part = part, Size = part.Size, Position = part.Position, Color = part.Color, Ground = g })
+							end
+						end
+						continue
+					end
+				end
 				if style == 1 then
 					if rng:NextNumber() < 0.3 then
 						-- trees
@@ -1609,6 +1735,17 @@ local function rebuildDepot(plot, data)
 	b.Folder:ClearAllChildren()
 	b.Saved = {}
 	local p = L.at(plot, "Depot", L.DEPOT_SPOT)
+	if L.buildingModel("Depot", p, b.Folder, {
+		Body = { Color3.fromRGB(60, 62, 70), Enum.Material.DiamondPlate },
+		Trim = { Color3.fromRGB(230, 180, 40), Enum.Material.Metal },
+		Dark = { Color3.fromRGB(35, 36, 42), Enum.Material.Metal },
+		Glow = { Color3.fromRGB(255, 120, 40), Enum.Material.Neon },
+	}) then
+		if b.Wrecked then
+			wreckVisual(b)
+		end
+		return
+	end
 	box(b.Folder, Vector3.new(40, 1, 16), p + Vector3.new(0, 0.5, 0), Color3.fromRGB(45, 45, 52), Enum.Material.DiamondPlate)
 	local colors = { Airstrike = Color3.fromRGB(230, 120, 40), Barrage = Color3.fromRGB(230, 70, 40), Hannibal = Color3.fromRGB(160, 50, 220) }
 	for id, x in pairs(L.DEPOT_WEAPONS) do
