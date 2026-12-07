@@ -674,7 +674,7 @@ end
 
 -- Build one model from several separately-coloured meshes, e.g. Reactor_T3_Shell + Reactor_T3_Core.
 -- Returns nil when the first (main) mesh hasn't been imported yet.
-local function assembleModel(names, anchorCF, parent, align)
+local function assembleModel(names, anchorCF, parent, align, height)
 	local folder = ReplicatedStorage:FindFirstChild("Models")
 	if not folder or not folder:FindFirstChild(names[1], true) then
 		return nil
@@ -687,7 +687,7 @@ local function assembleModel(names, anchorCF, parent, align)
 			mesh:Clone().Parent = model
 		end
 	end
-	return fitModel(model, anchorCF, nil, parent, align)
+	return fitModel(model, anchorCF, height, parent, align)
 end
 
 -- colours by the part's name ending: { Shell = { Color, Material }, Core = {...} }
@@ -738,6 +738,24 @@ local function rocketColours(skin)
 	}
 end
 
+-- Shaped rocket skins (Heatvent, Voidspine...) have their own meshes
+local function shapedRocket(skin, anchorCF, height, parent)
+	if not skin.Shape then
+		return nil
+	end
+	local prefix = "RocketSkin_" .. skin.Shape .. "_"
+	local model = assembleModel({ prefix .. "Body", prefix .. "Accent", prefix .. "Dark", prefix .. "Glow" }, anchorCF, parent, nil, height)
+	if model then
+		paintBySuffix(model, {
+			Body = { skin.Body, Enum.Material.Metal },
+			Accent = { skin.Trail, Enum.Material.Metal },
+			Dark = { Color3.fromRGB(28, 28, 32), Enum.Material.Metal },
+			Glow = { skin.Blast, Enum.Material.Neon },
+		})
+	end
+	return model
+end
+
 local function box(parent, size, position, color, material, extra)
 	local props = {
 		Anchored = true,
@@ -765,6 +783,11 @@ end
 
 -- A rocket standing on a launch pad (or flying). Coloured by skin.
 local function buildRocketModel(parent, base, skin)
+	local shaped = shapedRocket(skin, CFrame.new(base), 19, parent)
+	if shaped then
+		shaped.Name = "Rocket"
+		return shaped
+	end
 	local imported = placeModel("Rocket", CFrame.new(base), 19, parent)
 	if imported then
 		imported.Name = "Rocket"
@@ -869,8 +892,8 @@ local function rebuildReactor(plot, data)
 		if tiered then
 			local glow = Config.ReactorGlow[tier]
 			paintBySuffix(tiered, {
-				Shell = { Color3.fromRGB(220, 220, 224), Enum.Material.Concrete },
-				Trim = { Color3.fromRGB(210, 50, 40), Enum.Material.SmoothPlastic },
+				Shell = { Color3.fromRGB(96, 104, 92), Enum.Material.Metal },
+				Trim = { Color3.fromRGB(230, 140, 40), Enum.Material.SmoothPlastic },
 				Base = { Color3.fromRGB(70, 74, 80), Enum.Material.DiamondPlate },
 				Core = { glow, Enum.Material.Neon },
 			})
@@ -1186,30 +1209,153 @@ local function inCityRing(x, z, practice)
 end
 
 -- Your country: the island under your base, with a city around the edge.
+-- City style grows with Country Tier: 1 town, 2 offices, 3 skyscrapers, 4 megacity
+local function cityStyle(level)
+	return level <= 2 and 1 or (level <= 5 and 2 or (level <= 7 and 3 or 4))
+end
+
+-- One piece of a building. Every piece is flattened by nukes and grows back.
+local function cityPiece(target, size, cframe, color, material, groundY, extra)
+	local props = {
+		Anchored = true,
+		Size = size,
+		CFrame = cframe,
+		Color = color,
+		Material = material,
+		TopSurface = Enum.SurfaceType.Smooth,
+		BottomSurface = Enum.SurfaceType.Smooth,
+	}
+	for key, value in pairs(extra or {}) do
+		props[key] = value
+	end
+	local part = make("Part", props, target.CountryFolder)
+	table.insert(target.Buildings, {
+		Part = part,
+		Size = size,
+		Position = cframe.Position,
+		Color = color,
+		Ground = groundY,
+		Cylinder = props.Shape == Enum.PartType.Cylinder,
+	})
+	return part
+end
+
 local function buildCity(target, level, skin, practice)
 	target.CountryFolder:ClearAllChildren()
 	target.Buildings = {}
 	target.Version += 1
 	local size = practice and 160 or Config.IslandSize
 	target.IslandSize = size
-	box(target.CountryFolder, Vector3.new(size, 14, size), target.Origin + Vector3.new(0, -7, 0), skin.Ground, skin.Material, { Name = "Island" })
+	local origin = target.Origin
+	box(target.CountryFolder, Vector3.new(size, 14, size), origin + Vector3.new(0, -7, 0), skin.Ground, skin.Material, { Name = "Island" })
 
+	local style = practice and 2 or cityStyle(level)
 	local rng = Random.new(level * 1000 + (practice and 3 or 7))
-	local count = practice and 45 or (24 + level * 10)
-	local half = size / 2 - 8
-	local placed, tries = 0, 0
-	while placed < count and tries < count * 30 do
-		tries += 1
-		local x = rng:NextNumber(-half, half)
-		local z = rng:NextNumber(-half, half)
-		if inCityRing(x, z, practice) then
-			placed += 1
-			local h = rng:NextNumber(6, 16 + level * 5)
-			local w = rng:NextNumber(5, 8)
-			local pos = target.Origin + Vector3.new(x, h / 2, z)
-			local color = skin.Buildings[rng:NextInteger(1, #skin.Buildings)]
-			local part = box(target.CountryFolder, Vector3.new(w, h, w), pos, color, skin.BuildingMaterial)
-			table.insert(target.Buildings, { Part = part, Size = part.Size, Position = pos, Color = color })
+	local neonSkin = skin.BuildingMaterial == Enum.Material.Neon
+	local glass = neonSkin and Color3.fromRGB(30, 20, 60) or Color3.fromRGB(70, 110, 150)
+	local accent = neonSkin and skin.Buildings[1] or (skin.Name == "Volcano" and Color3.fromRGB(255, 110, 30) or Color3.fromRGB(120, 220, 255))
+	local concreteMat = neonSkin and Enum.Material.SmoothPlastic or skin.BuildingMaterial
+	local function wall()
+		return skin.Buildings[rng:NextInteger(1, #skin.Buildings)]
+	end
+	local vertical = CFrame.Angles(0, 0, math.rad(90)) -- turns a cylinder upright
+
+	-- roads: dirt tracks for a town, asphalt with pavements after that
+	local half = size / 2
+	local roadColor = style == 1 and skin.Ground:Lerp(Color3.fromRGB(90, 70, 50), 0.6) or Color3.fromRGB(45, 47, 52)
+	local roadMat = style == 1 and Enum.Material.Ground or Enum.Material.Asphalt
+	for _, c in ipairs(practice and { -26, 26 } or { -91, 91 }) do
+		box(target.CountryFolder, Vector3.new(size - 4, 0.3, 3.4), origin + Vector3.new(0, 0.15, c), roadColor, roadMat, { CanCollide = false })
+		box(target.CountryFolder, Vector3.new(3.4, 0.3, size - 4), origin + Vector3.new(c, 0.15, 0), roadColor, roadMat, { CanCollide = false })
+		if style >= 2 then
+			for _, side in ipairs({ -2.2, 2.2 }) do
+				box(target.CountryFolder, Vector3.new(size - 4, 0.4, 0.8), origin + Vector3.new(0, 0.2, c + side), Color3.fromRGB(170, 170, 165), Enum.Material.Concrete, { CanCollide = false })
+				box(target.CountryFolder, Vector3.new(0.8, 0.4, size - 4), origin + Vector3.new(c + side, 0.2, 0), Color3.fromRGB(170, 170, 165), Enum.Material.Concrete, { CanCollide = false })
+			end
+		end
+	end
+
+	local fill = practice and 0.8 or math.min(0.95, 0.45 + level * 0.06)
+	local spacing = 13
+	for gx = -half + 7.5, half - 7.5, spacing do
+		for gz = -half + 7.5, half - 7.5, spacing do
+			if inCityRing(gx, gz, practice) and math.abs(math.abs(gx) - 91) > 4 and math.abs(math.abs(gz) - 91) > 4 and rng:NextNumber() < fill then
+				local base = origin + Vector3.new(gx + rng:NextNumber(-1, 1), 0, gz + rng:NextNumber(-1, 1))
+				local g = base.Y
+				local w = rng:NextNumber(6.5, 9.5)
+				if style == 1 then
+					if rng:NextNumber() < 0.3 then
+						-- trees
+						for _ = 1, 3 do
+							local t = base + Vector3.new(rng:NextNumber(-3.5, 3.5), 0, rng:NextNumber(-3.5, 3.5))
+							cityPiece(target, Vector3.new(0.6, 2, 0.6), CFrame.new(t + Vector3.new(0, 1, 0)), Color3.fromRGB(100, 70, 45), Enum.Material.Wood, g)
+							cityPiece(target, Vector3.one * rng:NextNumber(2.4, 3.4), CFrame.new(t + Vector3.new(0, 3, 0)), Color3.fromRGB(70, 140, 60), Enum.Material.Grass, g, { Shape = Enum.PartType.Ball })
+						end
+					else
+						-- house: walls, roof slab, chimney
+						local h = rng:NextNumber(3.5, 5 + level)
+						local yaw = CFrame.Angles(0, math.rad(rng:NextInteger(0, 3) * 90), 0)
+						cityPiece(target, Vector3.new(w * 0.8, h, w * 0.65), CFrame.new(base + Vector3.new(0, h / 2, 0)) * yaw, wall(), concreteMat, g)
+						cityPiece(target, Vector3.new(w * 0.9, 0.8, w * 0.75), CFrame.new(base + Vector3.new(0, h + 0.4, 0)) * yaw, Color3.fromRGB(150, 70, 55), Enum.Material.Slate, g)
+						cityPiece(target, Vector3.new(0.8, 1.6, 0.8), CFrame.new(base + Vector3.new(w * 0.2, h + 1.2, 0)) * yaw, Color3.fromRGB(110, 100, 95), Enum.Material.Brick, g)
+					end
+				elseif style == 2 then
+					if rng:NextNumber() < 0.15 then
+						-- small park
+						cityPiece(target, Vector3.new(w, 0.4, w), CFrame.new(base + Vector3.new(0, 0.2, 0)), Color3.fromRGB(80, 150, 70), Enum.Material.Grass, g)
+						cityPiece(target, Vector3.one * 3, CFrame.new(base + Vector3.new(0, 2.5, 0)), Color3.fromRGB(70, 140, 60), Enum.Material.Grass, g, { Shape = Enum.PartType.Ball })
+					else
+						-- office block: concrete core, glass faces, roof
+						local h = rng:NextNumber(10, 18 + level * 4)
+						cityPiece(target, Vector3.new(w, h, w), CFrame.new(base + Vector3.new(0, h / 2, 0)), wall(), concreteMat, g)
+						cityPiece(target, Vector3.new(w + 0.2, h * 0.8, w * 0.7), CFrame.new(base + Vector3.new(0, h * 0.5, 0)), glass, Enum.Material.Glass, g, { Reflectance = 0.15 })
+						cityPiece(target, Vector3.new(w * 0.7, h * 0.8, w + 0.2), CFrame.new(base + Vector3.new(0, h * 0.5, 0)), glass, Enum.Material.Glass, g, { Reflectance = 0.15 })
+						cityPiece(target, Vector3.new(w * 0.5, 1.2, w * 0.5), CFrame.new(base + Vector3.new(0, h + 0.6, 0)), Color3.fromRGB(120, 120, 125), Enum.Material.Metal, g)
+					end
+				elseif style == 3 then
+					if rng:NextNumber() < 0.35 then
+						-- round glass tower
+						local h = rng:NextNumber(28, 40 + level * 4)
+						cityPiece(target, Vector3.new(h, w, w), CFrame.new(base + Vector3.new(0, h / 2, 0)) * vertical, glass, Enum.Material.Glass, g, { Shape = Enum.PartType.Cylinder, Reflectance = 0.25 })
+						cityPiece(target, Vector3.new(1.2, w + 0.4, w + 0.4), CFrame.new(base + Vector3.new(0, h * 0.66, 0)) * vertical, wall(), concreteMat, g, { Shape = Enum.PartType.Cylinder })
+						cityPiece(target, Vector3.new(1.2, w + 0.4, w + 0.4), CFrame.new(base + Vector3.new(0, h, 0)) * vertical, wall(), concreteMat, g, { Shape = Enum.PartType.Cylinder })
+					else
+						-- stepped skyscraper: three shrinking glass blocks with concrete ledges
+						local y = 0
+						local ww = w
+						for step = 1, 3 do
+							local h = rng:NextNumber(10, 14 + level * 2) * (step == 1 and 1.4 or 1)
+							cityPiece(target, Vector3.new(ww, h, ww), CFrame.new(base + Vector3.new(0, y + h / 2, 0)), glass, Enum.Material.Glass, g, { Reflectance = 0.2 })
+							cityPiece(target, Vector3.new(ww + 0.6, 0.8, ww + 0.6), CFrame.new(base + Vector3.new(0, y + h, 0)), wall(), concreteMat, g)
+							y += h + 0.8
+							ww *= 0.72
+						end
+					end
+				else
+					-- megacity: tapering spires with neon rings, antennae and sky-bridges
+					local h = rng:NextNumber(45, 60 + level * 6)
+					local segments = 4
+					local y = 0
+					local d = w
+					for seg = 1, segments do
+						local sh = h / segments
+						local round = (seg % 2 == 0) or rng:NextNumber() < 0.3
+						if round then
+							cityPiece(target, Vector3.new(sh, d, d), CFrame.new(base + Vector3.new(0, y + sh / 2, 0)) * vertical, glass, Enum.Material.Glass, g, { Shape = Enum.PartType.Cylinder, Reflectance = 0.3 })
+						else
+							cityPiece(target, Vector3.new(d, sh, d), CFrame.new(base + Vector3.new(0, y + sh / 2, 0)) * CFrame.Angles(0, math.rad(45 * (seg % 2)), 0), glass, Enum.Material.Glass, g, { Reflectance = 0.3 })
+						end
+						cityPiece(target, Vector3.new(0.6, d + 0.6, d + 0.6), CFrame.new(base + Vector3.new(0, y + sh, 0)) * vertical, accent, Enum.Material.Neon, g, { Shape = Enum.PartType.Cylinder })
+						y += sh
+						d *= 0.8
+					end
+					cityPiece(target, Vector3.new(0.4, 8, 0.4), CFrame.new(base + Vector3.new(0, y + 4, 0)), accent, Enum.Material.Neon, g)
+					if rng:NextNumber() < 0.25 then
+						local dir = math.abs(gx) > math.abs(gz) and Vector3.new(0, 0, spacing) or Vector3.new(spacing, 0, 0)
+						cityPiece(target, Vector3.new(dir.X ~= 0 and spacing or 2, 1.6, dir.Z ~= 0 and spacing or 2), CFrame.new(base + dir / 2 + Vector3.new(0, h * 0.45, 0)), wall(), concreteMat, g)
+					end
+				end
+			end
 		end
 	end
 end
@@ -1658,9 +1804,10 @@ local function flattenNear(plot, position, radius)
 	for _, b in ipairs(plot.Buildings) do
 		if b.Part.Parent and not b.Down and (Vector3.new(b.Position.X, 0, b.Position.Z) - flat).Magnitude <= radius then
 			b.Down = true
+			local groundY = b.Ground or (b.Position.Y - b.Size.Y / 2)
 			TweenService:Create(b.Part, scorch, {
-				Size = Vector3.new(b.Size.X, 1, b.Size.Z),
-				Position = Vector3.new(b.Position.X, b.Position.Y - b.Size.Y / 2 + 0.5, b.Position.Z),
+				Size = b.Cylinder and Vector3.new(1, b.Size.Y, b.Size.Z) or Vector3.new(b.Size.X, 1, b.Size.Z),
+				Position = Vector3.new(b.Position.X, groundY + 0.5, b.Position.Z),
 				Color = Color3.fromRGB(35, 30, 28),
 			}):Play()
 			task.delay(6 + math.random() * 2, function()
@@ -1715,10 +1862,16 @@ local function makeMissile(cframe, skin)
 		Material = Enum.Material.Metal,
 	}, worldFolder)
 	-- the Blender rocket rides on the (now invisible) part, nose forward
-	local imported = placeModel("Rocket", cframe * CFrame.Angles(-math.rad(90), 0, 0) * CFrame.new(0, -6, 0), 12, nil)
+	local riding = cframe * CFrame.Angles(-math.rad(90), 0, 0) * CFrame.new(0, -6, 0)
+	local imported = shapedRocket(skin, riding, 12, nil)
+	if not imported then
+		imported = placeModel("Rocket", riding, 12, nil)
+		if imported then
+			paintModel(imported, rocketColours(skin))
+		end
+	end
 	if imported then
 		missile.Transparency = 1
-		paintModel(imported, rocketColours(skin))
 		weldModel(imported, missile)
 	end
 	local exhaust = make("Attachment", { Position = Vector3.new(0, 0, 6) }, missile)
@@ -4430,6 +4583,42 @@ local function buildAirship(position)
 		Material = Enum.Material.Metal,
 	}, model)
 	model.PrimaryPart = hull
+	-- Blender alien ship (random design); falls back to the block airship below
+	local alienId = Config.AlienShips[math.random(1, #Config.AlienShips)]
+	local prefix = "Alien_" .. alienId .. "_"
+	local alien = assembleModel({ prefix .. "Hull", prefix .. "Trim", prefix .. "Dark", prefix .. "Glow" }, cf, nil, "center")
+	if alien then
+		local glow = Config.AlienGlow[alienId]
+		paintBySuffix(alien, {
+			Hull = { Config.AlienHull[alienId], Enum.Material.Metal },
+			Trim = { Color3.fromRGB(120, 115, 135), Enum.Material.Metal },
+			Dark = { Color3.fromRGB(25, 24, 30), Enum.Material.Metal },
+			Glow = { glow, Enum.Material.Neon },
+		})
+		hull.Transparency = 1
+		weldModel(alien, hull)
+		for _, part in ipairs(alien:GetDescendants()) do
+			if part:IsA("BasePart") then
+				part.CanQuery = true -- so guns can hit it
+			end
+		end
+		make("PointLight", { Color = glow, Range = 50, Brightness = 3 }, hull)
+		local cannon = make("Part", { Size = Vector3.new(1, 1, 1), Transparency = 1, CFrame = cf * CFrame.new(0, -4, -20) }, model)
+		weldTo(hull, cannon)
+		local gui = make("BillboardGui", { Size = UDim2.fromScale(24, 3.5), StudsOffset = Vector3.new(0, 18, 0), AlwaysOnTop = true, MaxDistance = 3000 }, hull)
+		make("TextLabel", {
+			Size = UDim2.fromScale(1, 0.5),
+			BackgroundTransparency = 1,
+			Font = Enum.Font.GothamBlack,
+			TextScaled = true,
+			TextColor3 = glow,
+			TextStrokeTransparency = 0.3,
+			Text = "ALIEN SHIP",
+		}, gui)
+		local back = make("Frame", { Position = UDim2.fromScale(0, 0.6), Size = UDim2.fromScale(1, 0.35), BackgroundColor3 = Color3.fromRGB(40, 0, 0) }, gui)
+		local bar = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = glow, BorderSizePixel = 0 }, back)
+		return model, hull, bar, nil, cannon
+	end
 	local function piece(size, offset, color, material, shape)
 		local part = make("Part", { Size = size, CFrame = cf * offset, Color = color, Material = material or Enum.Material.Metal, Shape = shape or Enum.PartType.Block }, model)
 		weldTo(hull, part)

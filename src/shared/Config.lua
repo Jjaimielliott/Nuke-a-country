@@ -41,13 +41,13 @@ Config.ShootDownWindow = 0.7 -- share of the flight you can still shoot it down 
 
 -- Raids on foot (by boat)
 Config.RaidDuration = 75
-Config.RaidTimePerBoatLevel = 1
+Config.RaidTimePerBoatLevel = 0.5
 Config.RaidCooldown = 120
 Config.RaidHoldTime = 4
 Config.GroundRaidSteal = 0.10
 Config.GroundRaidBonus = 5
 Config.BoatSpeed = 140 -- studs per second at level 0
-Config.BoatSpeedPerLevel = 0.04
+Config.BoatSpeedPerLevel = 0.02
 
 -- Combat
 Config.GunFireRate = 0.11
@@ -112,10 +112,10 @@ Config.Upgrades = {
 	Reactor = { Name = "Reactor", Desc = "Makes cash every second. Collect it at the Reactor.", Max = 100, BaseCost = 300, Growth = 1.15 },
 	Bank = { Name = "Reactor Storage", Desc = "Reactor holds +1 minute of cash before you collect.", Max = 20, BaseCost = 400, Growth = 1.6 },
 	AATurrets = { Name = "Anti-Air Turret", Desc = "+9% chance to shoot down incoming nukes.", Max = 8, BaseCost = 1000, Growth = 2 },
-	TurretPower = { Name = "Turret Power", Desc = "+1% shoot-down chance. New turret design every 10 levels.", Max = 50, BaseCost = 1500, Growth = 1.28 },
+	TurretPower = { Name = "Turret Power", Desc = "+0.4% shoot-down chance. New turret design every 10 levels.", Max = 100, BaseCost = 1500, Growth = 1.16 },
 	TroopTurrets = { Name = "Anti-Troop Turret", Desc = "Gun turret that shoots raiders.", Max = 6, BaseCost = 1500, Growth = 2.1 },
 	Soldiers = { Name = "Soldier Squad", Desc = "Soldiers guard your vault from raiders.", Max = 12, BaseCost = 700, Growth = 1.8 },
-	Boat = { Name = "Raid Boat", Desc = "Faster boat, +1s raid time. New ship every 10 levels.", Max = 50, BaseCost = 2000, Growth = 1.32 },
+	Boat = { Name = "Raid Boat", Desc = "Faster boat, +0.5s raid time. New warship every 10 levels.", Max = 100, BaseCost = 2000, Growth = 1.17 },
 }
 
 -- Which building's pads sell which upgrades
@@ -261,9 +261,10 @@ Config.Rarities = {
 	Rare = Color3.fromRGB(80, 160, 255),
 	Epic = Color3.fromRGB(190, 90, 255),
 	Legendary = Color3.fromRGB(255, 190, 40),
+	Mythic = Color3.fromRGB(255, 60, 90),
 }
 
-Config.RocketSkinOrder = { "Classic", "Toxic", "Frost", "Inferno", "Galaxy", "Golden", "Void" }
+Config.RocketSkinOrder = { "Classic", "Toxic", "Frost", "Inferno", "Galaxy", "Golden", "Void", "Heatvent", "Sawtooth", "Voidspine", "ClockworkRelic", "CrimsonSwarm", "Wyrmfire" }
 Config.RocketSkins = {
 	Classic = { Name = "Classic", Rarity = "Common", Body = Color3.fromRGB(230, 230, 235), Trail = Color3.fromRGB(255, 150, 40), Blast = Color3.fromRGB(255, 210, 100), Cloud = Color3.fromRGB(150, 130, 115) },
 	Toxic = { Name = "Toxic", Rarity = "Rare", Body = Color3.fromRGB(90, 200, 60), Trail = Color3.fromRGB(150, 255, 60), Blast = Color3.fromRGB(170, 255, 80), Cloud = Color3.fromRGB(80, 150, 50), CashPrice = 25000 },
@@ -272,6 +273,13 @@ Config.RocketSkins = {
 	Galaxy = { Name = "Galaxy", Rarity = "Epic", Body = Color3.fromRGB(70, 30, 140), Trail = Color3.fromRGB(200, 90, 255), Blast = Color3.fromRGB(220, 120, 255), Cloud = Color3.fromRGB(110, 60, 170), CashPrice = 150000 },
 	Golden = { Name = "Golden", Rarity = "Legendary", Body = Color3.fromRGB(240, 190, 50), Trail = Color3.fromRGB(255, 230, 120), Blast = Color3.fromRGB(255, 230, 140), Cloud = Color3.fromRGB(230, 180, 80) },
 	Void = { Name = "Void", Rarity = "Legendary", Body = Color3.fromRGB(20, 20, 25), Trail = Color3.fromRGB(150, 60, 255), Blast = Color3.fromRGB(40, 0, 80), Cloud = Color3.fromRGB(25, 10, 40) },
+	-- Shaped skins: their own 3D rocket (Models: RocketSkin_<Shape>_<Body|Accent|Dark|Glow>)
+	Heatvent = { Name = "Heatvent", Rarity = "Epic", Shape = "Heatvent", Body = Color3.fromRGB(60, 62, 68), Trail = Color3.fromRGB(255, 120, 30), Blast = Color3.fromRGB(255, 140, 40), Cloud = Color3.fromRGB(110, 70, 50), CashPrice = 300000 },
+	Sawtooth = { Name = "Sawtooth", Rarity = "Epic", Shape = "Sawtooth", Body = Color3.fromRGB(235, 235, 240), Trail = Color3.fromRGB(220, 40, 40), Blast = Color3.fromRGB(255, 80, 70), Cloud = Color3.fromRGB(90, 90, 95), CashPrice = 450000 },
+	Voidspine = { Name = "Voidspine", Rarity = "Legendary", Shape = "Voidspine", Body = Color3.fromRGB(25, 22, 35), Trail = Color3.fromRGB(150, 70, 255), Blast = Color3.fromRGB(170, 90, 255), Cloud = Color3.fromRGB(40, 20, 70) },
+	ClockworkRelic = { Name = "Clockwork Relic", Rarity = "Legendary", Shape = "Clockwork", Body = Color3.fromRGB(200, 170, 100), Trail = Color3.fromRGB(255, 70, 40), Blast = Color3.fromRGB(255, 200, 120), Cloud = Color3.fromRGB(150, 120, 80) },
+	CrimsonSwarm = { Name = "Crimson Swarm", Rarity = "Mythic", Shape = "Swarm", Body = Color3.fromRGB(30, 28, 30), Trail = Color3.fromRGB(230, 30, 40), Blast = Color3.fromRGB(255, 50, 50), Cloud = Color3.fromRGB(80, 20, 25) },
+	Wyrmfire = { Name = "Wyrmfire", Rarity = "Mythic", Shape = "Wyrm", Body = Color3.fromRGB(235, 230, 220), Trail = Color3.fromRGB(190, 120, 60), Blast = Color3.fromRGB(255, 160, 60), Cloud = Color3.fromRGB(140, 110, 80) },
 }
 
 Config.CountrySkinOrder = { "Grassland", "Desert", "Arctic", "Volcano", "NeonCity" }
@@ -300,11 +308,17 @@ Config.WheelPrizes = {
 	{ Kind = "Special", Id = "Airstrike", Weight = 2, Rarity = "Epic" },
 	{ Kind = "RocketSkin", Id = "Golden", Weight = 0.8 },
 	{ Kind = "RocketSkin", Id = "Void", Weight = 0.6 },
+	{ Kind = "RocketSkin", Id = "Heatvent", Weight = 1.5 },
+	{ Kind = "RocketSkin", Id = "Sawtooth", Weight = 1.2 },
+	{ Kind = "RocketSkin", Id = "Voidspine", Weight = 0.5 },
+	{ Kind = "RocketSkin", Id = "ClockworkRelic", Weight = 0.5 },
+	{ Kind = "RocketSkin", Id = "CrimsonSwarm", Weight = 0.2 },
+	{ Kind = "RocketSkin", Id = "Wyrmfire", Weight = 0.2 },
 	{ Kind = "CountrySkin", Id = "NeonCity", Weight = 0.6 },
 	{ Kind = "Special", Id = "Barrage", Weight = 0.6, Rarity = "Legendary" },
 	{ Kind = "Special", Id = "Hannibal", Weight = 0.15, Rarity = "Legendary" },
 }
-Config.DuplicatePayouts = { Common = 5, Rare = 20, Epic = 50, Legendary = 120 } -- duplicate skin = this many nuke payouts in cash
+Config.DuplicatePayouts = { Common = 5, Rare = 20, Epic = 50, Legendary = 120, Mythic = 300 } -- duplicate skin = this many nuke payouts in cash
 
 Config.Codes = {
 	NUKE = { Cash = 500, Uranium = 50 },
@@ -486,7 +500,7 @@ function Config.InterceptChance(data)
 		return 0
 	end
 	local turret = Config.TurretTypes[data.EquippedTurret] or Config.TurretTypes.Bulwark
-	return math.min(0.09 * data.Upgrades.AATurrets + 0.01 * (data.Upgrades.TurretPower or 0) + turret.Intercept, 0.9)
+	return math.min(0.09 * data.Upgrades.AATurrets + 0.004 * (data.Upgrades.TurretPower or 0) + turret.Intercept, 0.9)
 end
 
 -- Which model design to show: a new one every `perTier` levels, up to `maxTier`
@@ -593,7 +607,7 @@ Config.LeaderboardSize = 10
 -- Tier = Turret Power level / 10 (5 designs per type).
 ---------------------------------------------------------------------------
 Config.TurretTierLevels = 10
-Config.TurretMaxTier = 5
+Config.TurretMaxTier = 10
 Config.TurretTypeOrder = { "Bulwark", "Ripper", "Hailstorm", "Warden", "Plasma", "Flak", "Railgun" }
 Config.TurretTypes = {
 	Bulwark = { Name = "Bulwark Twin Cannon", Desc = "Armoured dome with twin cannons. Reliable starter.", Price = 0, Intercept = 0, Armor = Color3.fromRGB(85, 102, 62), Glow = Color3.fromRGB(255, 170, 60), Tracer = Color3.fromRGB(255, 235, 120) },
@@ -606,11 +620,16 @@ Config.TurretTypes = {
 }
 -- Accent ("Trim") colour for each tier, so upgrades read at a glance
 Config.TierTrim = {
-	Color3.fromRGB(70, 80, 60),
-	Color3.fromRGB(190, 160, 100),
-	Color3.fromRGB(120, 150, 190),
-	Color3.fromRGB(170, 40, 40),
-	Color3.fromRGB(240, 190, 50),
+	Color3.fromRGB(70, 80, 60), -- 1 olive
+	Color3.fromRGB(150, 130, 90), -- 2 khaki
+	Color3.fromRGB(190, 160, 100), -- 3 desert
+	Color3.fromRGB(110, 115, 120), -- 4 gunmetal
+	Color3.fromRGB(120, 150, 190), -- 5 steel blue
+	Color3.fromRGB(170, 40, 40), -- 6 crimson
+	Color3.fromRGB(30, 30, 34), -- 7 black ops
+	Color3.fromRGB(230, 230, 235), -- 8 white
+	Color3.fromRGB(240, 190, 50), -- 9 gold
+	Color3.fromRGB(150, 80, 255), -- 10 prismatic
 }
 
 -- Reactor: 10 designs (new one every 10 levels). Boat: 5 designs (every 10 levels).
@@ -622,6 +641,26 @@ Config.ReactorGlow = {
 	Color3.fromRGB(200, 80, 255), Color3.fromRGB(255, 255, 255),
 }
 Config.BoatTierLevels = 10
-Config.BoatMaxTier = 5
+Config.BoatMaxTier = 10
+
+-- Enemy alien ships (event): one design picked at random per ship.
+-- Models: Alien_<Id>_<Hull|Trim|Glow|Dark>
+Config.AlienShips = { "Cruiser", "Blade", "Twinprong", "Pyramid", "Reaver", "Bloom" }
+Config.AlienHull = {
+	Cruiser = Color3.fromRGB(85, 60, 120),
+	Blade = Color3.fromRGB(60, 50, 95),
+	Twinprong = Color3.fromRGB(150, 150, 155),
+	Pyramid = Color3.fromRGB(30, 30, 34),
+	Reaver = Color3.fromRGB(35, 33, 36),
+	Bloom = Color3.fromRGB(50, 60, 130),
+}
+Config.AlienGlow = {
+	Cruiser = Color3.fromRGB(90, 200, 255),
+	Blade = Color3.fromRGB(180, 90, 255),
+	Twinprong = Color3.fromRGB(255, 70, 70),
+	Pyramid = Color3.fromRGB(255, 200, 90),
+	Reaver = Color3.fromRGB(255, 40, 50),
+	Bloom = Color3.fromRGB(255, 150, 40),
+}
 
 return Config
