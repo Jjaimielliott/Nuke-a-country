@@ -481,23 +481,39 @@ Config.Decorations = {
 }
 
 ---------------------------------------------------------------------------
--- Armour: worn all the time, gives extra health for raids. Upgrade to Lv 20.
--- Models: Armor_<Id>_<Helmet|Chest|ShoulderL|ShoulderR> (+ Glow for visors).
+-- Armour: Minecraft-style tiered sets (helmet, chestplate, sleeves, leggings, boots).
+-- The extra health shows as a blue shield bar, Fortnite-style. Upgrade to Lv 20.
+-- Models: Armor_<Id>_<Helmet|Chest|ArmL|ArmR|LegL|LegR|BootL|BootR><Main|Trim|Visor>
 ---------------------------------------------------------------------------
 Config.ArmorMaxLevel = 20
-Config.ArmorOrder = { "Recruit", "Trooper", "Vanguard", "Specter", "Juggernaut", "Titan" }
+Config.ArmorOrder = { "Recruit", "Leather", "Chainmail", "Iron", "Gold", "Diamond", "Netherite" }
 Config.Armors = {
-	Recruit = { Name = "Recruit Fatigues", Health = 0, Cash = 0, Main = Color3.fromRGB(90, 100, 70), Trim = Color3.fromRGB(60, 65, 50), Visor = Color3.fromRGB(255, 180, 60) },
-	Trooper = { Name = "Trooper Kit", Health = 40, Cash = 50e3, Main = Color3.fromRGB(85, 95, 75), Trim = Color3.fromRGB(45, 48, 44), Visor = Color3.fromRGB(255, 170, 40) },
-	Vanguard = { Name = "Vanguard Plate", Health = 90, Cash = 5e6, Main = Color3.fromRGB(70, 90, 140), Trim = Color3.fromRGB(200, 205, 215), Visor = Color3.fromRGB(80, 200, 255) },
-	Specter = { Name = "Specter Suit", Health = 150, Cash = 500e6, Main = Color3.fromRGB(30, 32, 38), Trim = Color3.fromRGB(70, 75, 85), Visor = Color3.fromRGB(170, 90, 255) },
-	Juggernaut = { Name = "Juggernaut Shell", Health = 260, Cash = 50e9, Main = Color3.fromRGB(110, 40, 35), Trim = Color3.fromRGB(40, 40, 42), Visor = Color3.fromRGB(255, 60, 40) },
-	Titan = { Name = "Titan Aurum", Health = 400, Cash = 5e12, Main = Color3.fromRGB(215, 170, 60), Trim = Color3.fromRGB(240, 235, 220), Visor = Color3.fromRGB(120, 255, 230) },
+	Recruit = { Name = "No Armour", Health = 0, Cash = 0, Main = Color3.fromRGB(90, 100, 70), Trim = Color3.fromRGB(60, 65, 50), Visor = Color3.fromRGB(255, 180, 60) },
+	Leather = { Name = "Leather Armour", Health = 25, Cash = 20e3, Main = Color3.fromRGB(150, 95, 55), Trim = Color3.fromRGB(95, 58, 32), Visor = Color3.fromRGB(205, 160, 110), Material = Enum.Material.Fabric },
+	Chainmail = { Name = "Chainmail Armour", Health = 50, Cash = 2e6, Main = Color3.fromRGB(120, 124, 132), Trim = Color3.fromRGB(70, 72, 78), Visor = Color3.fromRGB(180, 185, 195), Material = Enum.Material.DiamondPlate },
+	Iron = { Name = "Iron Armour", Health = 90, Cash = 200e6, Main = Color3.fromRGB(205, 205, 210), Trim = Color3.fromRGB(150, 150, 158), Visor = Color3.fromRGB(240, 240, 245), Material = Enum.Material.Metal },
+	Gold = { Name = "Gold Armour", Health = 140, Cash = 20e9, Main = Color3.fromRGB(240, 200, 60), Trim = Color3.fromRGB(200, 150, 30), Visor = Color3.fromRGB(255, 240, 150), Material = Enum.Material.Metal },
+	Diamond = { Name = "Diamond Armour", Health = 220, Cash = 2e12, Main = Color3.fromRGB(80, 225, 215), Trim = Color3.fromRGB(40, 160, 160), Visor = Color3.fromRGB(190, 255, 250), Material = Enum.Material.Glass },
+	Netherite = { Name = "Netherite Armour", Health = 350, Cash = 200e12, Main = Color3.fromRGB(65, 60, 66), Trim = Color3.fromRGB(40, 36, 40), Visor = Color3.fromRGB(150, 110, 255), Material = Enum.Material.Metal },
 }
-function Config.ArmorHealth(id, level)
+-- shield (the blue bar) = armour health
+function Config.ArmorShield(id, level)
 	local armor = Config.Armors[id] or Config.Armors.Recruit
-	return 100 + armor.Health * (1 + 0.1 * (level or 0))
+	return math.floor(armor.Health * (1 + 0.1 * (level or 0)))
 end
+function Config.ArmorHealth(id, level)
+	return 100 + Config.ArmorShield(id, level)
+end
+-- Fortnite-style rarity colours for each tier
+Config.ArmorRarity = {
+	Recruit = { "None", Color3.fromRGB(150, 150, 150) },
+	Leather = { "Common", Color3.fromRGB(176, 176, 176) },
+	Chainmail = { "Uncommon", Color3.fromRGB(96, 170, 58) },
+	Iron = { "Rare", Color3.fromRGB(73, 172, 242) },
+	Gold = { "Epic", Color3.fromRGB(177, 91, 230) },
+	Diamond = { "Legendary", Color3.fromRGB(240, 165, 50) },
+	Netherite = { "Mythic", Color3.fromRGB(255, 70, 90) },
+}
 function Config.ArmorUpgradeCost(id, level)
 	local base = math.max(Config.Armors[id].Cash, 20e3)
 	return math.floor(base * 0.4 * (1.7 ^ level))

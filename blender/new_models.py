@@ -214,96 +214,83 @@ for id_, P2 in D.items():
     decor_objs += build_all(cd, "Decor_" + id_ + "_", P2, smooth=("Leaf", "Water", "Body", "Flower"))
 finish(cd, 0.015)
 
-# ---------------- Armour (modelled on reference R15 parts, centred on the part) ----------------
-# Head 1.2 cube; UpperTorso 2 x 1.6 x 1 (X, Z-up, Y depth); UpperArm 1 x 1.2 x 1
+# ---------------- Armour: Minecraft-style blocky sets, modelled on reference R15 parts ----------------
+# Head 1.2 cube; UpperTorso 2 x 1 x 1.6 (X, Y depth, Z up); arms/legs 1 x 1 x 1.2. +Y = front.
 ca = coll("Armor")
-def helmet(P, style):
+REF = {"Helmet": (1.2, 1.2, 1.2), "Chest": (2.0, 1.0, 1.6), "ArmL": (1, 1, 1.2), "ArmR": (1, 1, 1.2),
+       "LegL": (1, 1, 1.2), "LegR": (1, 1, 1.2), "BootL": (1, 1, 1.2), "BootR": (1, 1, 1.2)}
+G = 0.14  # how far the armour stands off the body
+def shell(p, size, loc=(0, 0, 0), open_front=None, bevel=0.03):
+    """hollow-looking box shell made of plates around a part (no inside faces needed)"""
+    sx, sy, sz = size; x0, y0, z0 = loc; t = 0.12
+    p.box((sx, t, sz), (x0, y0 + sy / 2 - t / 2, z0), bevel=bevel) if open_front is None else None
+    p.box((sx, t, sz), (x0, y0 - sy / 2 + t / 2, z0), bevel=bevel)
+    p.box((t, sy, sz), (x0 - sx / 2 + t / 2, y0, z0), bevel=bevel)
+    p.box((t, sy, sz), (x0 + sx / 2 - t / 2, y0, z0), bevel=bevel)
+def armour_set(P, tier):
+    k = ["Leather", "Chainmail", "Iron", "Gold", "Diamond", "Netherite"].index(tier)
+    # HELMET: box over the head, open face with a nose guard (higher tiers)
+    hx, hy, hz = 1.2 + 2 * G, 1.2 + 2 * G, 1.2 + G
     H = P["HelmetMain"]; T = P["HelmetTrim"]; V = P["HelmetVisor"]
-    if style == "Trooper":
-        H.sphere(0.8, (0, 0, 0.1), scale=(1, 1.05, 0.85), segs=18, rings=10)
-        T.cyl(0.98, 0.98, 0.08, (0, 0.05, 0.08), segs=20)
-        V.box((0.9, 0.08, 0.18), (0, 0.78, 0.38))
-    elif style == "Vanguard":
-        H.sphere(0.82, (0, -0.02, 0.05), scale=(0.95, 1.05, 1.05), segs=20, rings=12)
-        V.sphere(0.66, (0, 0.36, 0.02), scale=(0.95, 0.75, 0.55), segs=18, rings=10)
-        T.box((0.18, 1.3, 0.18), (0, -0.05, 0.88), bevel=0.04)
-        for sx in (-1, 1):
-            T.box((0.12, 0.5, 0.5), (sx * 0.8, -0.05, -0.05), bevel=0.04)
-    elif style == "Specter":
-        H.sphere(0.8, (0, -0.05, 0.02), scale=(0.85, 1.15, 1.0), segs=20, rings=12)
-        V.box((0.95, 0.12, 0.12), (0, 0.9, 0.1), rot=[('X', 8)])
-        for sx in (-1, 1):
-            T.box((0.06, 1.0, 0.1), (sx * 0.4, 0.0, 0.66), rot=[('X', -10)])
-            V.box((0.05, 0.5, 0.05), (sx * 0.62, -0.2, 0.2))
-    elif style == "Juggernaut":
-        H.box((1.45, 1.45, 1.45), (0, 0, 0.05), bevel=0.12)
-        V.box((1.0, 0.1, 0.22), (0, 0.76, 0.12))
-        T.box((1.55, 0.25, 0.35), (0, 0.66, -0.45), bevel=0.05)
-        for sx in (-1, 1):
-            T.cyl(0.12, 0.02, 0.6, (sx * 0.6, 0, 0.95), segs=8)
-    elif style == "Titan":
-        H.sphere(0.82, (0, 0, 0.05), scale=(1, 1.08, 1.05), segs=20, rings=12)
-        V.sphere(0.66, (0, 0.38, 0.0), scale=(0.92, 0.72, 0.5), segs=18, rings=10)
-        for k in range(5):
-            a = math.radians(-50 + 25 * k)
-            T.box((0.1, 0.25, 0.55 - abs(k - 2) * 0.1), (math.sin(a) * 0.55, -0.05, 0.85 + math.cos(a) * 0.05), rot=[('Y', math.degrees(a))])
-        T.torus(0.74, 0.05, (0, 0, 0.0), segs=24, minor=6) if False else T.cyl(0.86, 0.86, 0.1, (0, 0, 0.18), segs=24)
-def chest(P, style):
-    M = P["ChestMain"]; T = P["ChestTrim"]; V = P["ChestVisor"]
-    w = {"Trooper": 1.0, "Vanguard": 1.08, "Specter": 0.98, "Juggernaut": 1.2, "Titan": 1.12}[style]
-    M.box((2.1 * w, 0.32, 1.5), (0, 0.6, 0.05), bevel=0.1)
-    M.box((2.1 * w, 0.3, 1.4), (0, -0.6, 0.05), bevel=0.1)
-    M.box((0.3, 1.25, 1.45), (-1.04 * w, 0, 0.05), bevel=0.08)
-    M.box((0.3, 1.25, 1.45), (1.04 * w, 0, 0.05), bevel=0.08)
-    T.box((1.0 * w, 0.2, 0.35), (0, 0.6, 0.85), bevel=0.05)  # collar
-    if style == "Trooper":
-        for k in range(3):
-            T.box((0.45, 0.14, 0.4), (-0.6 + k * 0.6, 0.8, -0.35), bevel=0.04)
-    elif style == "Vanguard":
-        T.box((1.6, 0.14, 0.5), (0, 0.8, 0.25), bevel=0.06)
-        V.box((0.4, 0.06, 0.12), (0, 0.88, 0.3))
-    elif style == "Specter":
-        for sx in (-1, 1):
-            V.box((0.06, 0.06, 1.2), (sx * 0.35, 0.78, 0.0))
-        T.box((1.4, 0.12, 0.25), (0, 0.78, -0.55))
-    elif style == "Juggernaut":
-        for k in range(3):
-            T.box((2.0 - k * 0.3, 0.16, 0.36), (0, 0.84 + k * 0.03, 0.4 - k * 0.42), bevel=0.05)
-        V.cyl(0.18, 0.18, 0.06, (0, 0.95, 0.5), axis='Y', segs=12)
-    elif style == "Titan":
-        T.box((0.2, 0.14, 1.3), (0, 0.82, 0.0), bevel=0.04)
-        for sx in (-1, 1):
-            T.box((0.7, 0.12, 0.2), (sx * 0.45, 0.82, 0.45), rot=[('Y', sx * 25)], bevel=0.03)
-        V.sphere(0.16, (0, 0.92, 0.25), segs=12, rings=8)
-def shoulder(P, side, style):
-    key = "Shoulder" + side
-    M = P[key + "Main"]; T = P[key + "Trim"]; V = P[key + "Visor"]
-    sx = -1 if side == "L" else 1
-    big = {"Trooper": 0.8, "Vanguard": 1.0, "Specter": 0.85, "Juggernaut": 1.3, "Titan": 1.15}[style]
-    # pauldron dome over the top of the upper arm
-    M.sphere(0.62 * big, (0.05 * sx, 0, 0.35), scale=(1.0, 1.05, 0.7), segs=16, rings=8)
-    if style in ("Vanguard", "Titan", "Juggernaut"):
-        M.sphere(0.6 * big, (0.12 * sx, 0, 0.0), scale=(0.9, 1.0, 0.55), segs=16, rings=8)
-    T.cyl(0.66 * big, 0.66 * big, 0.07, (0.05 * sx, 0, 0.18), segs=18)
-    if style == "Juggernaut":
-        for k in range(2):
-            T.cyl(0.12, 0.01, 0.55, (0.15 * sx, -0.25 + k * 0.5, 0.85), segs=8)
-    if style == "Titan":
-        T.box((0.1, 0.9, 0.35), (0.45 * sx, 0, 0.55), rot=[('Y', sx * 30)])
-    if style in ("Specter", "Vanguard", "Titan"):
-        V.box((0.05, 0.5, 0.06), (0.62 * big * sx, 0, 0.25))
+    H.box((hx, hy, 0.16), (0, 0, 0.6 + G - 0.08), bevel=0.03)              # top
+    H.box((hx, 0.16, hz), (0, -hy / 2 + 0.08, G / 2), bevel=0.03)            # back
+    for sx in (-1, 1):
+        H.box((0.16, hy, hz * 0.8), (sx * (hx / 2 - 0.08), 0, G / 2 + hz * 0.1), bevel=0.03)   # sides
+        H.box((0.32, 0.16, hz * 0.55), (sx * (hx / 2 - 0.16), hy / 2 - 0.08, G / 2 + hz * 0.22), bevel=0.03)  # cheeks
+    H.box((hx, 0.16, 0.3), (0, hy / 2 - 0.08, 0.6 + G - 0.3), bevel=0.03)   # brow
+    T.box((hx + 0.04, hy + 0.04, 0.08), (0, 0, 0.6 + G - 0.42))             # band
+    if k >= 2:
+        T.box((0.16, 0.12, 0.5), (0, hy / 2, 0.15))                       # nose guard
+    if k >= 4:
+        V.box((0.12, hy * 0.7, 0.18), (0, 0, 0.6 + G + 0.08))             # crest
+    # CHESTPLATE
+    cx, cy, cz = 2.0 + 2 * G, 1.0 + 2 * G, 1.6 + 0.04
+    C = P["ChestMain"]; T = P["ChestTrim"]; V = P["ChestVisor"]
+    shell(C, (cx, cy, cz))
+    C.box((cx, cy, 0.14), (0, 0, cz / 2 - 0.07))                           # shoulders/top
+    T.box((cx + 0.04, cy + 0.04, 0.16), (0, 0, -cz / 2 + 0.12))            # belt
+    if k == 0:
+        for sx in (-0.5, 0.5):
+            T.box((0.1, 0.06, 1.2), (sx, cy / 2 + 0.02, 0.15))              # laces
+    elif k == 1:
+        for z in (-0.3, 0.0, 0.3, 0.6):
+            T.box((cx + 0.02, cy + 0.02, 0.05), (0, 0, z))                  # chain rings
+    else:
+        T.box((0.7, 0.06, 0.6), (0, cy / 2 + 0.02, 0.3), bevel=0.02)       # chest plate
+        if k >= 3:
+            V.box((0.24, 0.06, 0.24), (0, cy / 2 + 0.06, 0.3), rot=[('Y', 45)])  # gem
+    # SLEEVES (upper arms) and LEGGINGS / BOOTS
+    for side, sx in (("L", -1), ("R", 1)):
+        A = P["Arm" + side + "Main"]; AT = P["Arm" + side + "Trim"]
+        ax, ay, az = 1 + 2 * G, 1 + 2 * G, 0.9
+        shell(A, (ax, ay, az), (0, 0, 0.6 - az / 2 + 0.05))
+        A.box((ax, ay, 0.14), (0, 0, 0.6 + 0.02))
+        AT.box((ax + 0.04, ay + 0.04, 0.08), (0, 0, 0.6 - az + 0.1))
+        if k >= 2:
+            AT.box((ax + 0.06, ay * 0.7, 0.12), (sx * 0.02, 0, 0.66), bevel=0.02)
+        Lg = P["Leg" + side + "Main"]; LT = P["Leg" + side + "Trim"]
+        lx, ly, lz = 1 + 2 * G, 1 + 2 * G, 1.2
+        shell(Lg, (lx, ly, lz), (0, 0, 0))
+        LT.box((lx + 0.04, ly + 0.04, 0.1), (0, 0, 0.55))
+        if k >= 2:
+            LT.box((0.5, 0.06, 0.35), (0, ly / 2 + 0.02, -0.2), bevel=0.02)  # knee plate
+        B = P["Boot" + side + "Main"]; BT = P["Boot" + side + "Trim"]
+        bx, by, bz = 1 + 2 * G, 1 + 2 * G, 0.75
+        shell(B, (bx, by, bz), (0, 0, -0.6 + bz / 2 - 0.02))
+        B.box((bx, by + 0.25, 0.2), (0, 0.12, -0.6 - 0.02), bevel=0.03)      # sole / toe
+        BT.box((bx + 0.04, by + 0.04, 0.08), (0, 0, -0.6 + bz - 0.05))
 armor_offsets = {}
-for style in ["Trooper", "Vanguard", "Specter", "Juggernaut", "Titan"]:
+PIECES = ["Helmet", "Chest", "ArmL", "ArmR", "LegL", "LegR", "BootL", "BootR"]
+for tier in ["Leather", "Chainmail", "Iron", "Gold", "Diamond", "Netherite"]:
     P = {}
-    for piece in ("Helmet", "Chest", "ShoulderL", "ShoulderR"):
+    for piece in PIECES:
         for role in ("Main", "Trim", "Visor"):
             P[piece + role] = Piece()
-    helmet(P, style); chest(P, style); shoulder(P, "L", style); shoulder(P, "R", style)
+    armour_set(P, tier)
     for key, pc in P.items():
-        role = key[-4:] if key.endswith("Main") or key.endswith("Trim") else "Visor"
-        rmat = "Main" if role == "Main" else ("Trim" if role == "Trim" else "Visor")
-        name = "Armor_" + style + "_" + key
-        ob = pc.build(ca, name, rmat, smooth=True)
+        role = "Main" if key.endswith("Main") else ("Trim" if key.endswith("Trim") else "Visor")
+        name = "Armor_" + tier + "_" + key
+        ob = pc.build(ca, name, role, smooth=False)
         if ob:
             bpy.context.view_layer.update()
             vs = [ob.matrix_world @ Vector(c) for c in ob.bound_box]

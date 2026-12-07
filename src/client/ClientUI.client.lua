@@ -606,14 +606,16 @@ do
 		local row, title, desc, actionButton, equipButton = makeRow(armorList, order, 2)
 		local looks = {}
 		local names = {}
-		for _, piece in ipairs({ "Helmet", "Chest", "ShoulderL", "ShoulderR" }) do
+		for _, piece in ipairs({ "Helmet", "Chest", "ArmL", "ArmR", "LegL", "LegR", "BootL", "BootR" }) do
 			for _, role in ipairs({ "Main", "Trim", "Visor" }) do
 				table.insert(names, "Armor_" .. id .. "_" .. piece .. role)
-				looks[piece .. role] = { role == "Main" and armor.Main or (role == "Trim" and armor.Trim or armor.Visor), role == "Visor" and Enum.Material.Neon or Enum.Material.Metal }
+				looks[piece .. role] = { role == "Main" and armor.Main or (role == "Trim" and armor.Trim or armor.Visor), role == "Visor" and Enum.Material.SmoothPlastic or (armor.Material or Enum.Material.Metal) }
 			end
 		end
 		addPreview(row, title, desc, names, looks, 275)
-		title.TextColor3 = armor.Visor
+		local rarity = Config.ArmorRarity[id]
+		title.TextColor3 = rarity[2]
+		row.BackgroundColor3 = rarity[2]:Lerp(Color3.fromRGB(30, 32, 40), 0.78)
 		armorRows[id] = { Title = title, Desc = desc, Action = actionButton, Equip = equipButton }
 		actionButton.Activated:Connect(function()
 			local owned = state and state.Armors and state.Armors[id]
@@ -633,8 +635,8 @@ do
 		for id, row in pairs(armorRows) do
 			local armor = Config.Armors[id]
 			local level = state.Armors and state.Armors[id]
-			local hp = math.floor(Config.ArmorHealth(id, level or 0))
-			row.Desc.Text = string.format("%d max health in raids%s", hp, level and "" or ("  •  costs $" .. Config.Format(armor.Cash)))
+			local shield = Config.ArmorShield(id, level or 0)
+			row.Desc.Text = string.format("%s  •  +%d shield in raids%s", string.upper(Config.ArmorRarity[id][1]), shield, level and "" or ("  •  $" .. Config.Format(armor.Cash)))
 			if level then
 				row.Title.Text = string.format("%s  (Lv %d/%d)", armor.Name, level, Config.ArmorMaxLevel)
 				if level >= Config.ArmorMaxLevel then

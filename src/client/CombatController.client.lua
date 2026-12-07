@@ -158,6 +158,36 @@ local weaponLabel = make("TextLabel", {
 	Text = "",
 }, gui)
 
+-- Fortnite-style bars: blue shield (from your armour) above green health
+do
+	local holder = make("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -24), Size = UDim2.fromOffset(320, 40), BackgroundTransparency = 1 }, gui)
+	local function bar(y, color)
+		local back = make("Frame", { Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, 16), BackgroundColor3 = Color3.fromRGB(20, 22, 30), BackgroundTransparency = 0.3, BorderSizePixel = 0 }, holder)
+		make("UICorner", { CornerRadius = UDim.new(0, 4) }, back)
+		local fill = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = color, BorderSizePixel = 0 }, back)
+		make("UICorner", { CornerRadius = UDim.new(0, 4) }, fill)
+		local label = make("TextLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.4, ZIndex = 2 }, back)
+		return back, fill, label
+	end
+	local shieldBack, shieldFill, shieldText = bar(0, Color3.fromRGB(60, 150, 255))
+	local _, healthFill, healthText = bar(20, Color3.fromRGB(90, 220, 90))
+	RunService.Heartbeat:Connect(function()
+		local character = player.Character
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		if not humanoid then
+			return
+		end
+		local maxShield = math.max(humanoid.MaxHealth - 100, 0)
+		local health = math.clamp(humanoid.Health, 0, 100)
+		local shield = math.clamp(humanoid.Health - 100, 0, maxShield)
+		healthFill.Size = UDim2.fromScale(health / 100, 1)
+		healthText.Text = math.floor(health + 0.5) .. " HP"
+		shieldBack.Visible = maxShield > 0
+		shieldFill.Size = UDim2.fromScale(maxShield > 0 and shield / maxShield or 0, 1)
+		shieldText.Text = math.floor(shield + 0.5) .. " SHIELD"
+	end)
+end
+
 local damageFlash = make("Frame", {
 	Size = UDim2.fromScale(1, 1),
 	BackgroundColor3 = Color3.fromRGB(200, 0, 0),
