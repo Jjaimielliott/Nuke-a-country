@@ -1320,8 +1320,8 @@ local function buildBoatModel(data, anchorCF, parent)
 	local prefix = "Boat_T" .. tier .. "_"
 	local model = assembleModel({ prefix .. "Hull", prefix .. "Deck", prefix .. "Super", prefix .. "Gun", prefix .. "Glow" }, anchorCF, parent)
 	if model then
-		-- boats are 1.8x bigger; keep them sitting on the same waterline / spot
-		model:ScaleTo(model:GetScale() * 1.8)
+		-- boats are 3x bigger; keep them sitting on the same waterline / spot
+		model:ScaleTo(model:GetScale() * Config.BoatScale)
 		local bb, size = model:GetBoundingBox()
 		local shift = Vector3.new(anchorCF.Position.X - bb.Position.X, anchorCF.Position.Y - (bb.Position.Y - size.Y / 2), anchorCF.Position.Z - bb.Position.Z)
 		model:PivotTo(model:GetPivot() + shift)
@@ -1346,6 +1346,12 @@ local function rebuildDock(plot, data)
 	box(plot.DockFolder, Vector3.new(10, 1, edge - 58), o + Vector3.new(0, 0.2, (70 + edge + 12) / 2), Color3.fromRGB(120, 90, 60), Enum.Material.WoodPlanks)
 	local boatCFrame = CFrame.new(o + Vector3.new(26, -2.5, edge + 22))
 	local docked = buildBoatModel(data, boatCFrame * CFrame.new(0, -1.5, 0), plot.DockFolder)
+	if docked then
+		-- park the (big) boat alongside the pier, just past the island's edge
+		local bb, size = docked:GetBoundingBox()
+		local want = o + Vector3.new(8 + size.X / 2, 0, edge + 4 + size.Z / 2)
+		docked:PivotTo(docked:GetPivot() + Vector3.new(want.X - bb.Position.X, 0, want.Z - bb.Position.Z))
+	end
 	if not docked then
 		local length = 18 + data.Upgrades.Boat
 		box(plot.DockFolder, Vector3.new(7, 3, length), boatCFrame.Position, Color3.fromRGB(90, 95, 100), Enum.Material.Metal)
@@ -3361,13 +3367,14 @@ function L.slidePose(character, on)
 		end
 	end
 	if on then
-		-- RIVALS slide: hips right down on the floor, chest fairly upright and
-		-- leaning back a little, front leg straight out, back leg folded under
-		set(root, CFrame.new(0, -1.55, 0) * CFrame.Angles(math.rad(18), 0, 0))
-		set(rightHip, CFrame.Angles(math.rad(78), 0, math.rad(4)))
-		set(rightKnee, CFrame.Angles(math.rad(-4), 0, 0))
-		set(leftHip, CFrame.Angles(math.rad(-8), 0, math.rad(-28)))
-		set(leftKnee, CFrame.Angles(math.rad(-118), 0, 0))
+		-- slide: hips down low, body leaning back a little, BOTH legs bent
+		-- (knees forward, shins folded back) like a crouched slide
+		set(root, CFrame.new(0, -1.35, 0) * CFrame.Angles(math.rad(14), 0, 0))
+		set(rightHip, CFrame.Angles(math.rad(62), 0, math.rad(8)))
+		set(rightKnee, CFrame.Angles(math.rad(-85), 0, 0))
+		set(leftHip, CFrame.Angles(math.rad(48), 0, math.rad(-10)))
+		set(leftKnee, CFrame.Angles(math.rad(-100), 0, 0))
+		character:SetAttribute("Sliding", true)
 		-- dust kicked up behind you
 		local rootPart = character:FindFirstChild("HumanoidRootPart")
 		if rootPart and not rootPart:FindFirstChild("SlideDust") then
@@ -3394,6 +3401,7 @@ function L.slidePose(character, on)
 		for _, info in ipairs({ root, rightHip, leftHip, rightKnee, leftKnee }) do
 			set(info, CFrame.new())
 		end
+		character:SetAttribute("Sliding", nil)
 		local rootPart = character:FindFirstChild("HumanoidRootPart")
 		local dust = rootPart and rootPart:FindFirstChild("SlideDust")
 		if dust then
@@ -3466,6 +3474,7 @@ local function showHeldWeapon(player, id)
 	local character = player.Character
 	if not id and character then
 		L.holdPose(character, nil)
+		character:SetAttribute("HoldingGun", nil)
 	end
 	local hand = character and (character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm"))
 	local weapon = id and Config.Weapons[id]
@@ -3504,6 +3513,7 @@ local function showHeldWeapon(player, id)
 		end
 	end
 	model.Parent = character
+	character:SetAttribute("HoldingGun", not weapon.Melee)
 	heldWeapon[player] = { Id = id, Model = model }
 	L.holdPose(character, weapon.Melee and "Melee" or "Gun")
 end
@@ -3527,7 +3537,7 @@ local function slashEffect(origin, direction, range, color)
 end
 
 -- A gun shot or sword swing. Hits airships any time; in a raid it also hits defenders.
-R.FireRemote.OnServerEvent:Connect(function(player, origin, direction)
+R.FireRemote.OnServerEvent:Connect(function(player, origin, direction, clientMuzzle)
 	local plot = combatPlot[player]
 	local mode = player:GetAttribute("Combat")
 	if typeof(origin) ~= "Vector3" or typeof(direction) ~= "Vector3" or direction.Magnitude < 0.01 then
@@ -3617,10 +3627,14 @@ R.FireRemote.OnServerEvent:Connect(function(player, origin, direction)
 		slashEffect(origin, forward, weapon.Range, weapon.Glow)
 		L.swingPose(character)
 	else
-		-- tracers start at the muzzle of the gun in your hand (the far end along your aim)
+		-- tracers start at the muzzle of the gun in your hand (the far end along your aim).
+		-- The shooter's own client knows where its gun is right now (the server's copy lags
+		-- behind while you move), so use that if it's sensible.
 		local muzzle = nil
 		local held = heldWeapon[player]
-		if held and held.Model.Parent then
+		if typeof(clientMuzzle) == "Vector3" and (clientMuzzle - head.Position).Magnitude < 10 then
+			muzzle = clientMuzzle
+		elseif held and held.Model.Parent then
 			local best = -math.huge
 			local aim = direction.Unit
 			for _, part in ipairs(held.Model:GetDescendants()) do
@@ -5193,6 +5207,10 @@ MarketplaceService.ProcessReceipt = function(receipt)
 		for id, amount in pairs(product.Grant) do
 			data.Specials[id] = (data.Specials[id] or 0) + amount
 		end
+	end
+	if product.Cash then
+		data.Cash += product.Cash
+		fire(R.Notify, player, "+$" .. Config.Format(product.Cash) .. " added. Thanks for the support!")
 	end
 	if product.CashPayouts then
 		data.Cash += payoutFor(player) * product.CashPayouts

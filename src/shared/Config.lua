@@ -363,6 +363,7 @@ Config.Specials = {
 -- (your game > Monetization > Developer Products) and paste the IDs here.
 -- Id = 0 means "not set up yet".
 ---------------------------------------------------------------------------
+Config.CashPackOrder = { "Cash1K", "Cash2_5K", "Cash5K", "Cash10K", "Cash50K", "Cash100K", "Cash1M", "Cash1_5M", "Cash5M", "Cash10M", "Cash100M", "Cash1B", "Cash10B", "Cash100B", "Cash1T", "Cash10T", "Cash100T", "Cash1Qa", "Cash10Qa", "Cash100Qa", "Cash1Qi" }
 Config.ProductOrder = { "Airstrike", "Barrage", "Wolfpack", "NovaBomb", "Satellite", "HaloRing", "BloodMoon", "Hannibal", "SafeRebirth", "CashSmall", "CashMedium", "CashLarge", "Spins3", "Spins10", "Revenge" }
 Config.Products = {
 	Airstrike = { Id = 0, Name = "3x Airstrike", Price = 49, Grant = { Airstrike = 3 } },
@@ -377,6 +378,28 @@ Config.Products = {
 	SafeRebirth = { Id = 0, Name = "Safe Rebirth", Price = 199, Desc = "Rebirth and KEEP your cash, upgrades and skills.", SafeRebirth = true },
 	-- Cash packs scale with your progress (worth N of your nuke payouts)
 	CashSmall = { Id = 0, Name = "Cash Pack", Price = 49, CashPayouts = 30 },
+	-- fixed cash packs (SHOP > PACKS)
+	Cash1K = { Id = 0, Name = "$1K", Price = 5, Cash = 1e3 },
+	Cash2_5K = { Id = 0, Name = "$2.5K", Price = 10, Cash = 2.5e3 },
+	Cash5K = { Id = 0, Name = "$5K", Price = 15, Cash = 5e3 },
+	Cash10K = { Id = 0, Name = "$10K", Price = 25, Cash = 1e4 },
+	Cash50K = { Id = 0, Name = "$50K", Price = 49, Cash = 5e4 },
+	Cash100K = { Id = 0, Name = "$100K", Price = 75, Cash = 1e5 },
+	Cash1M = { Id = 0, Name = "$1M", Price = 99, Cash = 1e6 },
+	Cash1_5M = { Id = 0, Name = "$1.5M", Price = 129, Cash = 1.5e6 },
+	Cash5M = { Id = 0, Name = "$5M", Price = 199, Cash = 5e6 },
+	Cash10M = { Id = 0, Name = "$10M", Price = 249, Cash = 1e7 },
+	Cash100M = { Id = 0, Name = "$100M", Price = 349, Cash = 1e8 },
+	Cash1B = { Id = 0, Name = "$1B", Price = 449, Cash = 1e9 },
+	Cash10B = { Id = 0, Name = "$10B", Price = 599, Cash = 1e10 },
+	Cash100B = { Id = 0, Name = "$100B", Price = 799, Cash = 1e11 },
+	Cash1T = { Id = 0, Name = "$1T", Price = 999, Cash = 1e12 },
+	Cash10T = { Id = 0, Name = "$10T", Price = 1499, Cash = 1e13 },
+	Cash100T = { Id = 0, Name = "$100T", Price = 1999, Cash = 1e14 },
+	Cash1Qa = { Id = 0, Name = "$1Qa", Price = 2999, Cash = 1e15 },
+	Cash10Qa = { Id = 0, Name = "$10Qa", Price = 4999, Cash = 1e16 },
+	Cash100Qa = { Id = 0, Name = "$100Qa", Price = 7499, Cash = 1e17 },
+	Cash1Qi = { Id = 0, Name = "$1Qi", Price = 9999, Cash = 1e18 },
 	CashMedium = { Id = 0, Name = "Cash Crate", Price = 199, CashPayouts = 150 },
 	CashLarge = { Id = 0, Name = "Cash Vault", Price = 399, CashPayouts = 400 },
 	Spins3 = { Id = 0, Name = "3 Spins", Price = 39, Spins = 3 },
@@ -497,10 +520,10 @@ Config.Armors = {
 	Iron = { Name = "Iron Armour", Health = 90, Cash = 200e6, Main = Color3.fromRGB(205, 205, 210), Trim = Color3.fromRGB(150, 150, 158), Visor = Color3.fromRGB(240, 240, 245), Material = Enum.Material.Metal },
 	Gold = { Name = "Gold Armour", Health = 140, Cash = 20e9, Main = Color3.fromRGB(240, 200, 60), Trim = Color3.fromRGB(200, 150, 30), Visor = Color3.fromRGB(255, 240, 150), Material = Enum.Material.Metal },
 	Diamond = { Name = "Diamond Armour", Health = 220, Cash = 2e12, Main = Color3.fromRGB(80, 225, 215), Trim = Color3.fromRGB(40, 160, 160), Visor = Color3.fromRGB(190, 255, 250), Material = Enum.Material.Glass },
-	Obsidian = { Name = "Obsidian Armour", Health = 350, Cash = 200e12, Main = Color3.fromRGB(45, 38, 58), Trim = Color3.fromRGB(28, 24, 34), Visor = Color3.fromRGB(150, 110, 255), Material = Enum.Material.Basalt },
-	Vibranium = { Name = "Vibranium Suit", Health = 520, Cash = 20e15, Main = Color3.fromRGB(30, 30, 38), Trim = Color3.fromRGB(170, 175, 190), Visor = Color3.fromRGB(170, 90, 255), Material = Enum.Material.Metal },
-	Mjolnir = { Name = "Mjolnir Power Armour", Health = 750, Cash = 2e18, Main = Color3.fromRGB(70, 95, 60), Trim = Color3.fromRGB(50, 52, 50), Visor = Color3.fromRGB(255, 185, 40), Material = Enum.Material.Metal },
-	EnergyShield = { Name = "Energy Shield", Health = 1100, Cash = 200e18, Main = Color3.fromRGB(210, 235, 255), Trim = Color3.fromRGB(80, 200, 255), Visor = Color3.fromRGB(120, 230, 255), Material = Enum.Material.Glass, TrimMaterial = Enum.Material.ForceField, Glow = Color3.fromRGB(90, 210, 255) },
+	Obsidian = { Name = "Obsidian Armour", Health = 350, Cash = 50e12, Main = Color3.fromRGB(45, 38, 58), Trim = Color3.fromRGB(28, 24, 34), Visor = Color3.fromRGB(150, 110, 255), Material = Enum.Material.Basalt },
+	Vibranium = { Name = "Vibranium Suit", Health = 520, Cash = 5e15, Main = Color3.fromRGB(30, 30, 38), Trim = Color3.fromRGB(170, 175, 190), Visor = Color3.fromRGB(170, 90, 255), Material = Enum.Material.Metal },
+	Mjolnir = { Name = "Mjolnir Power Armour", Health = 750, Cash = 500e15, Main = Color3.fromRGB(70, 95, 60), Trim = Color3.fromRGB(50, 52, 50), Visor = Color3.fromRGB(255, 185, 40), Material = Enum.Material.Metal },
+	EnergyShield = { Name = "Energy Shield", Health = 1100, Cash = 25e18, Main = Color3.fromRGB(210, 235, 255), Trim = Color3.fromRGB(80, 200, 255), Visor = Color3.fromRGB(120, 230, 255), Material = Enum.Material.Glass, TrimMaterial = Enum.Material.ForceField, Glow = Color3.fromRGB(90, 210, 255) },
 }
 -- shield (the blue bar) = armour health
 function Config.ArmorShield(id, level)
@@ -754,7 +777,10 @@ function Config.ReactorBase(level)
 	if level <= 0 then
 		return 0
 	end
-	return 2.2 * (1.76 ^ level) -- grows a bit faster than its cost (x1.75), so it pays off more and more
+	-- Up to level 40 income grows a bit faster than the upgrade cost (x1.75), so it pays
+	-- off more and more. After that it still grows every level but slower than the cost,
+	-- so Qa (quadrillions) and Qi (quintillions) take a long time to reach.
+	return 2.2 * (1.76 ^ math.min(level, 40)) * (1.5 ^ math.max(0, level - 40))
 end
 
 -- One nuke = your country's value plus ~30 seconds of Reactor output, times your multipliers.
@@ -976,6 +1002,7 @@ Config.JetSkins = {
 	Aurum = { Name = "Aurum Needle", Rarity = "Mythic", Body = Color3.fromRGB(235, 235, 242), Trail = Color3.fromRGB(220, 175, 50), Glow = Color3.fromRGB(90, 180, 255) },
 }
 
+Config.BoatScale = 3 -- boats are 3x their modelled size
 Config.BoatTierLevels = 10
 Config.BoatMaxTier = 10
 

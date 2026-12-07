@@ -254,6 +254,22 @@ local function addPreview(row, title, desc, names, looks, rightOffset)
 	camera.CFrame = CFrame.lookAt(cf.Position + Vector3.new(distance * 0.85, distance * 0.3, -distance * 0.35), cf.Position)
 	title.Size = title.Size - UDim2.fromOffset(120, 0)
 	desc.Size = desc.Size - UDim2.fromOffset(120, 0)
+	-- click the preview to inspect it up close
+	local inspect = Instance.new("TextButton")
+	inspect.Size = UDim2.fromScale(1, 1)
+	inspect.BackgroundTransparency = 1
+	inspect.Text = "🔍"
+	inspect.TextXAlignment = Enum.TextXAlignment.Right
+	inspect.TextYAlignment = Enum.TextYAlignment.Bottom
+	inspect.TextSize = 16
+	inspect.TextColor3 = Color3.new(1, 1, 1)
+	inspect.ZIndex = viewport.ZIndex + 1
+	inspect.Parent = viewport
+	inspect.Activated:Connect(function()
+		if R.Inspect then
+			R.Inspect(model, title.Text)
+		end
+	end)
 end
 
 local gui = make("ScreenGui", {
@@ -596,6 +612,108 @@ for order, id in ipairs(Config.SpecialOrder) do
 end
 
 
+-- Close-up inspection of shop items: drag to turn it, scroll (or pinch) to zoom
+do
+	local overlay = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.35, Visible = false, ZIndex = 50, Active = true }, gui)
+	local panel = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.72, 0.78), BackgroundColor3 = Color3.fromRGB(18, 20, 28), ZIndex = 51 }, overlay)
+	corner(panel, 16)
+	outline(panel, GOLD, 3)
+	local heading = text({ Position = UDim2.fromOffset(20, 10), Size = UDim2.new(1, -90, 0, 40), Font = Enum.Font.GothamBlack, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = GOLD, ZIndex = 52 }, panel)
+	local hint = text({ AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -8), Size = UDim2.new(1, -40, 0, 22), Font = Enum.Font.Gotham, TextColor3 = Color3.fromRGB(180, 185, 200), Text = "Drag to turn  •  Scroll to zoom  •  Esc / X to close", ZIndex = 52 }, panel)
+	local _ = hint
+	local view = make("ViewportFrame", {
+		Position = UDim2.fromOffset(14, 56),
+		Size = UDim2.new(1, -28, 1, -92),
+		BackgroundColor3 = Color3.fromRGB(30, 33, 44),
+		Ambient = Color3.fromRGB(165, 165, 180),
+		LightColor = Color3.new(1, 1, 1),
+		LightDirection = Vector3.new(-1, -1.3, -0.6),
+		ZIndex = 52,
+	}, panel)
+	corner(view, 12)
+	local closeButton = button({ AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 10), Size = UDim2.fromOffset(40, 40), BackgroundColor3 = RED, TextColor3 = WHITE, Text = "X", ZIndex = 53 }, panel)
+	local camera = Instance.new("Camera")
+	camera.FieldOfView = 35
+	camera.Parent = view
+	view.CurrentCamera = camera
+	local current, centre, radius = nil, Vector3.zero, 5
+	local yaw, pitch, zoom = math.rad(40), math.rad(15), 1
+	local dragging, lastPos = false, nil
+	local spin = nil
+	local function place()
+		local distance = radius * 2.3 / zoom
+		local offset = CFrame.Angles(0, yaw, 0) * CFrame.Angles(-pitch, 0, 0) * Vector3.new(0, 0, distance)
+		camera.CFrame = CFrame.lookAt(centre + offset, centre)
+	end
+	local function close()
+		overlay.Visible = false
+		if current then
+			current:Destroy()
+			current = nil
+		end
+		if spin then
+			spin:Disconnect()
+			spin = nil
+		end
+	end
+	R.Inspect = function(model, titleText)
+		close()
+		current = model:Clone()
+		current.Parent = view
+		local cf, size = current:GetBoundingBox()
+		centre, radius = cf.Position, math.max(size.Magnitude / 2, 0.5)
+		yaw, pitch, zoom = math.rad(40), math.rad(15), 1
+		heading.Text = titleText or "Inspect"
+		overlay.Visible = true
+		place()
+		-- turn slowly on its own until you grab it
+		spin = RunService.RenderStepped:Connect(function(dt)
+			if not dragging then
+				yaw += dt * 0.35
+				place()
+			end
+		end)
+	end
+	closeButton.Activated:Connect(close)
+	view.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging, lastPos = true, input.Position
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if not overlay.Visible then
+			return
+		end
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) and lastPos then
+			local delta = input.Position - lastPos
+			lastPos = input.Position
+			yaw -= delta.X * 0.01
+			pitch = math.clamp(pitch + delta.Y * 0.01, -1.3, 1.3)
+			place()
+		elseif input.UserInputType == Enum.UserInputType.MouseWheel then
+			zoom = math.clamp(zoom * (input.Position.Z > 0 and 1.15 or 1 / 1.15), 0.5, 4)
+			place()
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+	UserInputService.InputBegan:Connect(function(input)
+		if overlay.Visible and input.KeyCode == Enum.KeyCode.Escape then
+			close()
+		end
+	end)
+	-- pinch to zoom on phones
+	UserInputService.TouchPinch:Connect(function(_, scale)
+		if overlay.Visible then
+			zoom = math.clamp(zoom * (scale > 1 and 1.03 or 0.97), 0.5, 4)
+			place()
+		end
+	end)
+end
+
 -- ARMOR (cash: buy, upgrade, equip; extra health in raids)
 do
 	R.ArmorRemote = remote("Armor")
@@ -714,11 +832,15 @@ end
 
 -- GEMS (Robux packs, spins)
 local gemsList = list(pages.PACKS, UDim2.fromOffset(14, 0), UDim2.new(1, -28, 1, -14))
-for order, key in ipairs({ "CashSmall", "CashMedium", "CashLarge", "Spins3", "Spins10" }) do
+local packKeys = table.clone(Config.CashPackOrder)
+table.insert(packKeys, "Spins3")
+table.insert(packKeys, "Spins10")
+for order, key in ipairs(packKeys) do
 	local product = Config.Products[key]
 	local _, title, desc, robuxButton = makeRow(gemsList, order, 1)
-	title.Text = product.Name
-	desc.Text = product.CashPayouts and ("Cash worth " .. product.CashPayouts .. " of your nukes. Grows as you level.") or (product.Spins and "Extra spins for the wheel." or product.Desc)
+	title.Text = product.Cash and (product.Name .. " cash") or product.Name
+	title.TextColor3 = product.Cash and GREEN or title.TextColor3
+	desc.Text = product.Cash and ("Instantly adds " .. product.Name .. " to your cash.") or product.CashPayouts and ("Cash worth " .. product.CashPayouts .. " of your nukes. Grows as you level.") or (product.Spins and "Extra spins for the wheel." or product.Desc)
 	robuxButton.BackgroundColor3 = ROBUX
 	robuxButton.Text = "R$ " .. product.Price
 	robuxButton.Activated:Connect(function()

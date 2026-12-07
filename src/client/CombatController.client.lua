@@ -334,26 +334,9 @@ local function getCharacter()
 	return character, humanoid, root
 end
 
--- While sliding, pause the default walk/run animation so the slide pose shows clearly
-local function slideAnimations(on)
-	local character = player.Character
-	local animate = character and character:FindFirstChild("Animate")
-	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
-	if on and animator then
-		for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
-			track:Stop(0.1)
-		end
-	end
-	if animate and animate:IsA("LocalScript") then
-		animate.Disabled = on
-	end
-end
-
 local function endSlide()
 	if sliding then
 		PoseRemote:FireServer("Slide", false)
-		slideAnimations(false)
 	end
 	sliding = false
 	slideReadyAt = os.clock() + 0.6
@@ -452,6 +435,30 @@ onCombatChanged()
 ---------------------------------------------------------------------------
 -- Shooting
 ---------------------------------------------------------------------------
+-- where the barrel of the gun in your hand ends (the far corner along your aim)
+local function muzzlePoint(aim)
+	local character = player.Character
+	local held = character and character:FindFirstChild("HeldWeapon")
+	if not held then
+		return nil
+	end
+	local best, point = -math.huge, nil
+	local from = character:FindFirstChild("Head") and character.Head.Position or held:GetPivot().Position
+	for _, part in ipairs(held:GetDescendants()) do
+		if part:IsA("BasePart") then
+			local h = part.Size / 2
+			for _, c in ipairs({ Vector3.new(h.X, h.Y, h.Z), Vector3.new(-h.X, h.Y, h.Z), Vector3.new(h.X, -h.Y, h.Z), Vector3.new(h.X, h.Y, -h.Z), Vector3.new(-h.X, -h.Y, h.Z), Vector3.new(-h.X, h.Y, -h.Z), Vector3.new(h.X, -h.Y, -h.Z), Vector3.new(-h.X, -h.Y, -h.Z) }) do
+				local p = part.CFrame:PointToWorldSpace(c)
+				local d = (p - from):Dot(aim)
+				if d > best then
+					best, point = d, p
+				end
+			end
+		end
+	end
+	return point
+end
+
 local function shoot()
 	local camera = workspace.CurrentCamera
 	local weaponId, weapon = currentWeapon()
@@ -487,7 +494,7 @@ local function shoot()
 	end
 	if combat then
 		local ray = camera:ViewportPointToRay(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2)
-		FireRemote:FireServer(ray.Origin, ray.Direction)
+		FireRemote:FireServer(ray.Origin, ray.Direction, muzzlePoint(ray.Direction.Unit))
 	else
 		-- armed outside a raid: shoot where the mouse points
 		local character = player.Character
@@ -502,7 +509,7 @@ local function shoot()
 		params.FilterDescendantsInstances = { character }
 		local result = workspace:Raycast(ray.Origin, ray.Direction * 2000, params)
 		local point = result and result.Position or (ray.Origin + ray.Direction * 2000)
-		FireRemote:FireServer(head.Position, point - head.Position)
+		FireRemote:FireServer(head.Position, point - head.Position, muzzlePoint((point - head.Position).Unit))
 	end
 	if not weapon.Melee then
 		recoil = math.min(recoil + (weapon.Splash and 0.9 or 0.35), 1)
@@ -541,7 +548,6 @@ local function trySlide()
 	end
 	sliding = true
 	PoseRemote:FireServer("Slide", true)
-	slideAnimations(true)
 	slideStart = os.clock()
 	slideDir = humanoid.MoveDirection.Unit
 	slideSpeed = Config.SlideSpeed
@@ -729,6 +735,39 @@ if touchButtons.Fire then
 	touchButtons.Sprint.Activated:Connect(function()
 		sprinting = not sprinting
 		touchButtons.Sprint.BackgroundTransparency = sprinting and 0 or 0.2
+	end)
+end
+
+---------------------------------------------------------------------------
+-- Poses vs. the default walk/run animation: the animation would pull the arms
+-- back down and keep the legs running. After it runs each frame, clear it from
+-- the arm joints of anyone holding a gun, and from the leg joints while sliding,
+-- so the raised-gun and slide poses show (for every player, on every screen).
+---------------------------------------------------------------------------
+do
+	local ARMS = { { "RightUpperArm", "RightShoulder" }, { "LeftUpperArm", "LeftShoulder" }, { "RightLowerArm", "RightElbow" }, { "LeftLowerArm", "LeftElbow" }, { "RightHand", "RightWrist" }, { "LeftHand", "LeftWrist" } }
+	local LEGS = { { "LowerTorso", "Root" }, { "RightUpperLeg", "RightHip" }, { "LeftUpperLeg", "LeftHip" }, { "RightLowerLeg", "RightKnee" }, { "LeftLowerLeg", "LeftKnee" }, { "RightFoot", "RightAnkle" }, { "LeftFoot", "LeftAnkle" }, { "UpperTorso", "Waist" } }
+	local function clear(character, list)
+		for _, pair in ipairs(list) do
+			local part = character:FindFirstChild(pair[1])
+			local j = part and part:FindFirstChild(pair[2])
+			if j and (j:IsA("Motor6D") or j:IsA("AnimationConstraint")) then
+				j.Transform = CFrame.identity
+			end
+		end
+	end
+	RunService.Stepped:Connect(function()
+		for _, other in ipairs(Players:GetPlayers()) do
+			local character = other.Character
+			if character then
+				if character:GetAttribute("HoldingGun") then
+					clear(character, ARMS)
+				end
+				if character:GetAttribute("Sliding") then
+					clear(character, LEGS)
+				end
+			end
+		end
 	end)
 end
 
