@@ -1,0 +1,4499 @@
+-- GameServer (Script in ServerScriptService)
+-- The "referee": owns every player's cash, gems, uranium, upgrades, skins and saves.
+-- Builds each base (launch pads, mine, reactor, bank, air defense, barracks, dock)
+-- plus the player's own country. Players nuke OTHER players' countries: the attacker
+-- earns cash, the victim loses nothing but gets buildings damaged (hold E to repair).
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local HttpService = game:GetService("HttpService")
+local DataStoreService = game:GetService("DataStoreService")
+local MarketplaceService = game:GetService("MarketplaceService")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local Debris = game:GetService("Debris")
+local Lighting = game:GetService("Lighting")
+local TextService = game:GetService("TextService")
+
+local Config = require(ReplicatedStorage:WaitForChild("Config"))
+
+Players.CharacterAutoLoads = false
+Lighting.ClockTime = 14.5
+
+---------------------------------------------------------------------------
+-- Remotes
+---------------------------------------------------------------------------
+local remotes = Instance.new("Folder")
+remotes.Name = "Remotes"
+remotes.Parent = ReplicatedStorage
+
+local function newRemote(className, name)
+	local r = Instance.new(className)
+	r.Name = name
+	r.Parent = remotes
+	return r
+end
+
+local R = {} -- all RemoteEvents/RemoteFunctions (keeps the script under the 200-local limit)
+R.StateUpdate = newRemote("RemoteEvent", "StateUpdate")
+R.Notify = newRemote("RemoteEvent", "Notify")
+R.Boom = newRemote("RemoteEvent", "Boom")
+R.IncomingRemote = newRemote("RemoteEvent", "Incoming")
+R.NukedByRemote = newRemote("RemoteEvent", "NukedBy")
+R.RocketCamRemote = newRemote("RemoteEvent", "RocketCam")
+R.LaunchRemote = newRemote("RemoteEvent", "Launch")
+R.FireRemote = newRemote("RemoteEvent", "Fire")
+R.HitMarker = newRemote("RemoteEvent", "HitMarker")
+R.SetTargetRemote = newRemote("RemoteFunction", "SetTarget")
+R.ShootDownRemote = newRemote("RemoteFunction", "ShootDown")
+R.LockRemote = newRemote("RemoteFunction", "Lock")
+R.BuyRemote = newRemote("RemoteFunction", "Buy")
+R.UseSpecialRemote = newRemote("RemoteFunction", "UseSpecial")
+R.RedeemRemote = newRemote("RemoteFunction", "Redeem")
+R.RebirthRemote = newRemote("RemoteFunction", "Rebirth")
+R.HelloRemote = newRemote("RemoteFunction", "Hello")
+R.GroundRaidRemote = newRemote("RemoteFunction", "GroundRaid")
+R.ReturnHomeRemote = newRemote("RemoteFunction", "ReturnHome")
+R.SpinRemote = newRemote("RemoteFunction", "Spin")
+R.EquipSkinRemote = newRemote("RemoteFunction", "EquipSkin")
+R.BuySkinRemote = newRemote("RemoteFunction", "BuySkin")
+R.ClanCreateRemote = newRemote("RemoteFunction", "ClanCreate")
+R.ClanInviteRemote = newRemote("RemoteFunction", "ClanInvite")
+R.ClanAcceptRemote = newRemote("RemoteFunction", "ClanAccept")
+R.ClanLeaveRemote = newRemote("RemoteFunction", "ClanLeave")
+R.BuySkillRemote = newRemote("RemoteFunction", "BuySkill")
+R.RideRemote = newRemote("RemoteFunction", "Ride")
+R.OpenPickerRemote = newRemote("RemoteEvent", "OpenPicker")
+R.RobuxUpgradeRemote = newRemote("RemoteFunction", "RobuxUpgrade")
+R.LaunchAtRemote = newRemote("RemoteFunction", "LaunchAt")
+R.WeaponRemote = newRemote("RemoteFunction", "Weapon")
+R.SlotRemote = newRemote("RemoteEvent", "Slot")
+
+-- Send to a real player only (demo bots are plain tables)
+local function fire(remote, player, ...)
+	if typeof(player) == "Instance" and player:IsA("Player") then
+		remote:FireClient(player, ...)
+	end
+end
+
+local bots = {} -- [userId] = fake player table (Studio demo only)
+local function getPlayerById(userId)
+	return Players:GetPlayerByUserId(userId) or bots[userId]
+end
+
+---------------------------------------------------------------------------
+-- State
+---------------------------------------------------------------------------
+local playerData = {} -- [player] = save table
+local playerPlot = {} -- [player] = plot table
+local plotOwners = {} -- [plot index] = player
+local pendingMessage = {} -- [player] = welcome-back text
+local noSave = {} -- [player] = true if loading failed
+local combatPlot = {} -- [player] = plot they're fighting on
+local lastShot = {}
+local raidReadyAt = {}
+local riding = {} -- [player] = true while on the raid boat
+local pendingInvites = {}
+local defenseByPart = {}
+local lastAttacker = {} -- [victim] = attacking player (for revenge)
+local missiles = {} -- [id] = flight control table (for shoot-downs)
+local airships = {} -- active enemy airships (event)
+local shipByPart = {} -- [part] = ship, for weapon hits
+local damageShip -- defined in the event section
+local activeSlot = {} -- [player] = 1 or 2
+local nextMissileId = 0
+
+local store
+do
+	local ok, err = pcall(function()
+		store = DataStoreService:GetDataStore(Config.SaveKey)
+	end)
+	if not ok then
+		warn("[NukeACountry] DataStore unavailable, progress won't save: " .. tostring(err))
+	end
+end
+
+---------------------------------------------------------------------------
+-- Helpers
+---------------------------------------------------------------------------
+local function make(className, props, parent)
+	local inst = Instance.new(className)
+	for key, value in pairs(props) do
+		inst[key] = value
+	end
+	inst.Parent = parent
+	return inst
+end
+
+local function weldTo(root, part)
+	part.Anchored = false
+	part.CanCollide = false
+	part.CanQuery = false
+	part.Massless = true
+	make("WeldConstraint", { Part0 = root, Part1 = part }, part)
+	return part
+end
+
+local function makeBillboard(adornee, text, size, offset, color)
+	local gui = make("BillboardGui", {
+		Size = size,
+		StudsOffset = offset or Vector3.zero,
+		AlwaysOnTop = false,
+		MaxDistance = 300,
+		LightInfluence = 0,
+	}, adornee)
+	local label = make("TextLabel", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Text = text,
+		TextScaled = true,
+		Font = Enum.Font.GothamBlack,
+		TextColor3 = color or Color3.new(1, 1, 1),
+		TextStrokeTransparency = 0.3,
+	}, gui)
+	return gui, label
+end
+
+local function anchorPart(position, parent)
+	return make("Part", {
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		Transparency = 1,
+		Size = Vector3.one,
+		Position = position,
+	}, parent)
+end
+
+local function formatTime(seconds)
+	local h = math.floor(seconds / 3600)
+	local m = math.floor((seconds % 3600) / 60)
+	if h > 0 then
+		return string.format("%dh %dm", h, m)
+	end
+	return string.format("%dm", m)
+end
+
+local function bezier(a, b, c, t)
+	return a:Lerp(b, t):Lerp(b:Lerp(c, t), t)
+end
+
+local function randomOffset(radius)
+	return Vector3.new((math.random() * 2 - 1) * radius, 0, (math.random() * 2 - 1) * radius)
+end
+
+local function now()
+	return workspace:GetServerTimeNow()
+end
+
+local function aliveRoot(player)
+	local character = player and player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if humanoid and root and humanoid.Health > 0 then
+		return root, humanoid
+	end
+	return nil, nil
+end
+
+local function rocketSkin(player)
+	local data = playerData[player]
+	return Config.RocketSkins[data and data.EquippedRocket or "Classic"] or Config.RocketSkins.Classic
+end
+
+local L = {} -- island layout: colours and building spots (relative to the island centre)
+L.OLIVE = Color3.fromRGB(85, 100, 60)
+L.RUST = Color3.fromRGB(110, 60, 35)
+
+---------------------------------------------------------------------------
+-- Base layout (relative to the base centre; the country is towards -Z,
+-- the dock and water towards +Z)
+---------------------------------------------------------------------------
+L.PAD_SPOTS = {
+	Vector3.new(0, 0, -50),
+	Vector3.new(-24, 0, -50),
+	Vector3.new(24, 0, -50),
+	Vector3.new(-48, 0, -50),
+	Vector3.new(48, 0, -50),
+}
+L.LAUNCH_SPOT = Vector3.new(0, 0, -25)
+L.MINE_SPOT = Vector3.new(-42, 0, 32)
+L.REACTOR_SPOT = Vector3.new(48, 0, 44)
+L.BANK_SPOT = Vector3.new(50, 0, 12)
+L.BANK_COLLECT_SPOT = Vector3.new(48, 0, 24) -- reactor collect pad
+L.AIR_HQ_SPOT = Vector3.new(56, 0, -30)
+L.BARRACKS_SPOT = Vector3.new(-42, 0, -18)
+L.DOCK_SPOT = Vector3.new(0, 0, 64)
+L.DEPOT_SPOT = Vector3.new(0, 0, -92)
+L.SPAWN_SPOT = Vector3.new(-12, 5, -8)
+L.RAIDER_SPAWN = Vector3.new(0, 5, 60)
+
+-- where each building's upgrade pads go (first pair; more pairs step along +X)
+L.PAD_ANCHORS = {
+	Launch = Vector3.new(-25, 0, -36),
+	Mine = Vector3.new(-62, 0, -4),
+	Reactor = Vector3.new(16, 0, 44),
+	Bank = Vector3.new(28, 0, -2),
+	AirDefense = Vector3.new(36, 0, -22),
+	Barracks = Vector3.new(-62, 0, -30),
+	Dock = Vector3.new(12, 0, 62),
+}
+L.DEPOT_WEAPONS = { Airstrike = -12, Barrage = 0, Hannibal = 12 }
+
+L.TURRET_SPOTS = {
+	Vector3.new(-62, 0, -62),
+	Vector3.new(62, 0, -62),
+	Vector3.new(-62, 0, 62),
+	Vector3.new(62, 0, 62),
+	Vector3.new(-66, 0, -40),
+	Vector3.new(66, 0, -40),
+	Vector3.new(-34, 0, -66),
+	Vector3.new(34, 0, -66),
+}
+L.TROOP_TURRET_SPOTS = {
+	Vector3.new(-18, 0, 30),
+	Vector3.new(18, 0, 30),
+	Vector3.new(-18, 0, 10),
+	Vector3.new(18, 0, 10),
+	Vector3.new(0, 0, 44),
+	Vector3.new(0, 0, -4),
+}
+
+L.PLUNDER = {
+	Bank = 0.05,
+	Reactor = 0.025,
+	Launch = 0.025,
+}
+
+---------------------------------------------------------------------------
+-- World
+---------------------------------------------------------------------------
+local worldFolder = make("Folder", { Name = "World" }, workspace)
+local plotsFolder = make("Folder", { Name = "Plots" }, workspace)
+
+do
+	local width = Config.RingRadius * 2 + 700
+	local terrain = workspace.Terrain
+	terrain:FillBlock(CFrame.new(0, -10, 0), Vector3.new(width, 12, width), Enum.Material.Water)
+	terrain:FillBlock(CFrame.new(0, -20, 0), Vector3.new(width, 8, width), Enum.Material.Sand)
+end
+
+-- Islands sit in a ring around the Practice Island, like planets in orbit.
+local function plotOrigin(index)
+	local angle = (index - 1) / Config.MaxPlots * math.pi * 2
+	return Vector3.new(math.cos(angle) * Config.RingRadius, 0, math.sin(angle) * Config.RingRadius)
+end
+
+---------------------------------------------------------------------------
+-- Clans
+---------------------------------------------------------------------------
+local function isAlly(a, b)
+	local da, db = playerData[a], playerData[b]
+	return da ~= nil and db ~= nil and da.Clan ~= "" and da.Clan == db.Clan
+end
+
+local function clanmatesOnline(player)
+	local names = {}
+	for other in pairs(playerData) do
+		if other ~= player and isAlly(player, other) then
+			table.insert(names, other.DisplayName)
+		end
+	end
+	return names
+end
+
+local function clanBonus(player)
+	return math.min(#clanmatesOnline(player) * Config.ClanBonusPerMember, Config.ClanBonusMax)
+end
+
+local function payoutFor(player)
+	return math.floor(Config.Payout(playerData[player]) * (1 + clanBonus(player)))
+end
+
+local refresh -- defined below
+-- defined in the progression section further down
+local atWar, warScore, progressQuest, extraState, forfeitWar
+local clanPending = {} -- [clan name] = nukes landed since the last leaderboard push
+
+local function addXP(player, amount)
+	local data = playerData[player]
+	if not data or amount <= 0 then
+		return
+	end
+	data.XP += amount
+	local ranked = false
+	while data.XP >= Config.XPToNext(data.Rank) do
+		data.XP -= Config.XPToNext(data.Rank)
+		data.Rank += 1
+		data.Cash += math.floor(Config.Payout(data) * Config.RankUpPayouts * data.Rank)
+		ranked = true
+	end
+	if ranked then
+		local stations = Config.MaxNukeStations(data.Rank)
+		local turrets = Config.MaxAATurrets(data.Rank)
+		fire(R.Notify, player, string.format("RANK UP! You're Rank %d (cash bonus!). Nuke stations: %d, anti-air slots: %d.", data.Rank, stations, turrets))
+	end
+end
+
+local function displayName(player)
+	local data = playerData[player]
+	if data and data.Clan ~= "" then
+		return "[" .. data.Clan .. "] " .. player.DisplayName
+	end
+	return player.DisplayName
+end
+
+---------------------------------------------------------------------------
+-- Buildings: HP, wrecking and repairing
+---------------------------------------------------------------------------
+local function buildingLabelText(plot, building)
+	local data = playerData[plot.Owner]
+	local name = Config.BuildingNames[building.Id] or building.Id
+	if building.Wrecked then
+		return name .. "\nWRECKED - hold E to repair"
+	end
+	local hp = math.floor(building.HP / Config.BuildingHP * 100)
+	local extra = ""
+	if building.Id == "Reactor" and data then
+		extra = "\nCOLLECT $" .. Config.Format(data.BankStored) .. " / $" .. Config.Format(Config.BankCapacity(data))
+	end
+	return string.format("%s  %d%%%s", name, hp, extra)
+end
+
+local function updateBuildingLabel(plot, building)
+	if building.Label then
+		building.Label.Text = buildingLabelText(plot, building)
+		building.Label.TextColor3 = building.Wrecked and Color3.fromRGB(255, 90, 70)
+			or (building.HP < Config.BuildingHP and Color3.fromRGB(255, 200, 90) or Color3.new(1, 1, 1))
+	end
+end
+
+local function wreckVisual(building)
+	for _, part in ipairs(building.Folder:GetDescendants()) do
+		if part:IsA("BasePart") and not building.Saved[part] then
+			building.Saved[part] = { Color = part.Color, Material = part.Material }
+			part.Color = L.RUST
+			part.Material = Enum.Material.CorrodedMetal
+		end
+	end
+	if not building.Fire then
+		building.Fire = make("Fire", { Size = 12, Heat = 8, Color = Color3.fromRGB(255, 120, 40) }, building.Anchor)
+		building.Smoke = make("Smoke", { Size = 10, Opacity = 0.4, RiseVelocity = 6, Color = Color3.fromRGB(60, 60, 60) }, building.Anchor)
+	end
+end
+
+local function makeBuilding(plot, id, spot, labelHeight)
+	local folder = make("Folder", { Name = id }, plot.Folder)
+	local anchor = anchorPart(plot.Origin + spot + Vector3.new(0, labelHeight or 16, 0), plot.Folder)
+	local building = {
+		Id = id,
+		Folder = folder,
+		Anchor = anchor,
+		HP = Config.BuildingHP,
+		Wrecked = false,
+		Saved = {},
+	}
+	local _, label = makeBillboard(anchor, "", UDim2.fromScale(20, 4), Vector3.zero)
+	building.Label = label
+	building.RepairPrompt = make("ProximityPrompt", {
+		ActionText = "Repair",
+		ObjectText = Config.BuildingNames[id] or id,
+		HoldDuration = Config.RepairTime,
+		MaxActivationDistance = 50,
+		RequiresLineOfSight = false,
+		Enabled = false,
+	}, anchor)
+	building.RepairPrompt.Triggered:Connect(function(who)
+		if who ~= plot.Owner and not isAlly(who, plot.Owner) then
+			return
+		end
+		building.Wrecked = false
+		building.HP = Config.BuildingHP
+		for part, saved in pairs(building.Saved) do
+			if part.Parent then
+				part.Color = saved.Color
+				part.Material = saved.Material
+			end
+		end
+		building.Saved = {}
+		if building.Fire then
+			building.Fire:Destroy()
+			building.Smoke:Destroy()
+			building.Fire = nil
+		end
+		building.RepairPrompt.Enabled = false
+		updateBuildingLabel(plot, building)
+		fire(R.Notify, plot.Owner, (Config.BuildingNames[id] or id) .. " repaired!")
+	end)
+	plot.B[id] = building
+	return building
+end
+
+local function isWorking(plot, id)
+	local building = plot.B[id]
+	return building == nil or not building.Wrecked
+end
+
+local function damageBuilding(plot, building, amount)
+	if building.Wrecked then
+		return
+	end
+	building.HP -= amount
+	if building.HP <= 0 then
+		building.HP = 0
+		building.Wrecked = true
+		building.RepairPrompt.Enabled = true
+		wreckVisual(building)
+		fire(R.Notify, plot.Owner, "⚠ Your " .. (Config.BuildingNames[building.Id] or building.Id) .. " was WRECKED! Hold E on it to repair.")
+	end
+	updateBuildingLabel(plot, building)
+end
+
+local function damageRandomBuilding(plot, amount)
+	local choices = {}
+	for _, building in pairs(plot.B) do
+		if not building.Wrecked then
+			table.insert(choices, building)
+		end
+	end
+	if #choices == 0 then
+		return nil
+	end
+	local building = choices[math.random(1, #choices)]
+	damageBuilding(plot, building, amount)
+	return building
+end
+
+---------------------------------------------------------------------------
+-- State sent to the client
+---------------------------------------------------------------------------
+local function setPlayerStats(player)
+	if typeof(player) ~= "Instance" then
+		local plot = playerPlot[player]
+		local data = playerData[player]
+		if plot and plot.SignLabel and data then
+			plot.SignLabel.Text = player.DisplayName .. "'s " .. Config.Country(data).Name
+		end
+		return
+	end
+	local data = playerData[player]
+	local stats = player:FindFirstChild("leaderstats")
+	if not data or not stats then
+		return
+	end
+	stats.Cash.Value = "$" .. Config.Format(data.Cash)
+	stats.Nukes.Value = data.TotalNukes
+	stats.Rank.Value = data.Rank
+	stats.Rebirths.Value = data.Rebirths
+	stats.Clan.Value = data.Clan ~= "" and data.Clan or "-"
+	local plot = playerPlot[player]
+	if plot and plot.SignLabel then
+		plot.SignLabel.Text = displayName(player) .. "'s " .. Config.Country(data).Name
+	end
+end
+
+local function targetPlotFor(player)
+	local plot = playerPlot[player]
+	local target = plot and plot.TargetUserId ~= 0 and getPlayerById(plot.TargetUserId) or nil
+	local targetPlot = target and playerPlot[target]
+	if not targetPlot or isAlly(player, target) or targetPlot.ShieldUntil > now() then
+		return nil, nil
+	end
+	return target, targetPlot
+end
+
+local function buildState(player)
+	local data = playerData[player]
+	local plot = playerPlot[player]
+	local country = Config.Country(data)
+	local t = now()
+
+	local targets = {}
+	for other, otherPlot in pairs(playerPlot) do
+		local otherData = playerData[other]
+		if other ~= player and otherData then
+			table.insert(targets, {
+				UserId = other.UserId,
+				Name = displayName(other),
+				Ally = isAlly(player, other),
+				Shielded = otherPlot.ShieldUntil > t,
+				BeingRaided = otherPlot.Raider ~= nil,
+				Tier = otherData.Upgrades.CountrySize + 1,
+				Country = Config.Country(otherData).Name,
+				Intercept = Config.InterceptChance(otherData),
+			})
+		end
+	end
+
+	local buildings = {}
+	for id, building in pairs(plot.B) do
+		buildings[id] = { HP = building.HP, Wrecked = building.Wrecked }
+	end
+
+	local invites = {}
+	for clanName, from in pairs(pendingInvites[player] or {}) do
+		table.insert(invites, { Clan = clanName, From = from })
+	end
+
+	local target = targetPlotFor(player)
+
+	local state = {
+		Cash = data.Cash,
+		Uranium = data.Uranium,
+		BankStored = data.BankStored,
+		BankCapacity = Config.BankCapacity(data),
+		Upgrades = data.Upgrades,
+		Specials = data.Specials,
+		Rebirths = data.Rebirths,
+		Rank = data.Rank,
+		XP = data.XP,
+		XPToNext = Config.XPToNext(data.Rank),
+		MaxStations = Config.MaxNukeStations(data.Rank),
+		MaxAA = Config.MaxAATurrets(data.Rank),
+		TotalNukes = data.TotalNukes,
+		NextLaunch = plot.NextLaunch,
+		SpecialReadyAt = plot.SpecialReadyAt,
+		ShieldUntil = plot.ShieldUntil,
+		LockReadyAt = plot.LockReadyAt,
+		Skills = data.Skills,
+		BlastRadius = Config.BlastRadius(data),
+		Silos = Config.SiloCount(data),
+		Payout = payoutFor(player),
+		UPS = isWorking(plot, "Mine") and Config.UraniumPerSecond(data) or 0,
+		ReactorPS = isWorking(plot, "Reactor") and Config.ReactorPerSecond(data) or 0,
+		Intercept = isWorking(plot, "AirDefense") and Config.InterceptChance(data) or 0,
+		CountryName = country.Name,
+		CountryLevel = data.Upgrades.CountrySize + 1,
+		RebirthCost = Config.RebirthCost(data.Rebirths),
+		Multiplier = Config.Multiplier(data),
+		Clan = data.Clan,
+		ClanBonus = clanBonus(player),
+		ClanOnline = clanmatesOnline(player),
+		Invites = invites,
+		RaidReadyAt = raidReadyAt[player] or 0,
+		Targets = targets,
+		TargetUserId = target and target.UserId or 0,
+		TargetName = target and displayName(target) or "Practice Island",
+		Buildings = buildings,
+		Ships = (function()
+			local list = {}
+			for _, ship in ipairs(airships) do
+				if not ship.Gone then
+					table.insert(list, { Id = ship.Id, HP = math.max(ship.HP, 0), MaxHP = ship.MaxHP })
+				end
+			end
+			return list
+		end)(),
+		Weapons = data.Weapons,
+		Loadout = data.Loadout,
+		Spins = data.Spins,
+		FreeSpinAt = data.LastFreeSpin + Config.FreeSpinInterval,
+		ServerOsTime = os.time(),
+		RocketSkins = data.RocketSkins,
+		CountrySkins = data.CountrySkins,
+		EquippedRocket = data.EquippedRocket,
+		EquippedCountry = data.EquippedCountry,
+	}
+	if extraState then
+		extraState(player, state)
+	end
+	return state
+end
+
+local function pushState(player)
+	if playerData[player] and playerPlot[player] then
+		fire(R.StateUpdate, player, buildState(player))
+	end
+end
+
+local updatePadLabels -- defined below
+
+refresh = function(player)
+	setPlayerStats(player)
+	local plot = playerPlot[player]
+	if plot and playerData[player] then
+		updatePadLabels(plot, playerData[player])
+	end
+	pushState(player)
+end
+
+local function refreshAll()
+	for player in pairs(playerData) do
+		refresh(player)
+	end
+end
+
+---------------------------------------------------------------------------
+-- Building the base (placeholder shapes; Blender models will replace these)
+---------------------------------------------------------------------------
+local function box(parent, size, position, color, material, extra)
+	local props = {
+		Anchored = true,
+		Size = size,
+		Position = position,
+		Color = color,
+		Material = material or Enum.Material.SmoothPlastic,
+	}
+	for key, value in pairs(extra or {}) do
+		props[key] = value
+	end
+	return make("Part", props, parent)
+end
+
+local function cylinderUp(parent, height, width, position, color, material)
+	return make("Part", {
+		Anchored = true,
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(height, width, width),
+		CFrame = CFrame.new(position) * CFrame.Angles(0, 0, math.rad(90)),
+		Color = color,
+		Material = material or Enum.Material.SmoothPlastic,
+	}, parent)
+end
+
+-- A rocket standing on a launch pad (or flying). Coloured by skin.
+local function buildRocketModel(parent, base, skin)
+	local model = make("Model", { Name = "Rocket" }, parent)
+	cylinderUp(model, 16, 4, base + Vector3.new(0, 9, 0), skin.Body, Enum.Material.Metal)
+	cylinderUp(model, 2, 4.2, base + Vector3.new(0, 13, 0), skin.Trail, Enum.Material.Neon)
+	make("Part", {
+		Anchored = true,
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(4, 6, 4),
+		Position = base + Vector3.new(0, 17.5, 0),
+		Color = skin.Body,
+		Material = Enum.Material.Metal,
+	}, model)
+	for i = 0, 2 do
+		local angle = math.rad(i * 120)
+		local offset = Vector3.new(math.cos(angle) * 2.6, 2.5, math.sin(angle) * 2.6)
+		make("Part", {
+			Anchored = true,
+			Size = Vector3.new(2.2, 4, 0.4),
+			CFrame = CFrame.new(base + offset) * CFrame.Angles(0, -angle, 0),
+			Color = skin.Trail,
+			Material = Enum.Material.Metal,
+		}, model)
+	end
+	return model
+end
+
+local function rebuildLaunch(plot, data)
+	local b = plot.B.Launch
+	b.Folder:ClearAllChildren()
+	b.Saved = {}
+	plot.Pads = {}
+	local skin = Config.RocketSkins[data.EquippedRocket] or Config.RocketSkins.Classic
+	local o = plot.Origin
+
+	-- control console
+	box(b.Folder, Vector3.new(10, 4, 6), o + L.LAUNCH_SPOT + Vector3.new(0, 2, 0), Color3.fromRGB(60, 64, 72), Enum.Material.DiamondPlate)
+	box(b.Folder, Vector3.new(8, 2, 1), o + L.LAUNCH_SPOT + Vector3.new(0, 5, -2.2), Color3.fromRGB(40, 200, 255), Enum.Material.Neon)
+
+	for i = 1, Config.SiloCount(data) do
+		local p = o + L.PAD_SPOTS[i]
+		box(b.Folder, Vector3.new(16, 1.5, 16), p + Vector3.new(0, 0.75, 0), Color3.fromRGB(40, 42, 48), Enum.Material.DiamondPlate)
+		local light = box(b.Folder, Vector3.new(16.4, 0.4, 16.4), p + Vector3.new(0, 1.4, 0), Color3.fromRGB(255, 60, 60), Enum.Material.Neon, { CanCollide = false })
+		local rocket = buildRocketModel(b.Folder, p + Vector3.new(0, 1.5, 0), skin)
+		table.insert(plot.Pads, { Top = p + Vector3.new(0, 20, 0), Light = light, Rocket = rocket })
+	end
+	if b.Wrecked then
+		wreckVisual(b)
+	end
+end
+
+local function rebuildMine(plot, data)
+	local b = plot.B.Mine
+	b.Folder:ClearAllChildren()
+	b.Saved = {}
+	local o = plot.Origin
+	for i = 1, Config.DrillCount(data) do
+		local col = (i - 1) % 3
+		local row = math.floor((i - 1) / 3)
+		local p = o + Vector3.new(-56 + col * 14, 0, 56 - row * 16)
+		box(b.Folder, Vector3.new(11, 2, 11), p + Vector3.new(0, 1, 0), Color3.fromRGB(60, 60, 66), Enum.Material.DiamondPlate)
+		for _, offset in ipairs({ Vector3.new(4.5, 0, 4.5), Vector3.new(-4.5, 0, 4.5), Vector3.new(4.5, 0, -4.5), Vector3.new(-4.5, 0, -4.5) }) do
+			box(b.Folder, Vector3.new(1, 14, 1), p + offset + Vector3.new(0, 9, 0), Color3.fromRGB(240, 190, 40), Enum.Material.Metal)
+		end
+		box(b.Folder, Vector3.new(11, 1, 11), p + Vector3.new(0, 16.5, 0), Color3.fromRGB(240, 190, 40), Enum.Material.Metal)
+		local head = box(b.Folder, Vector3.new(3, 9, 3), p + Vector3.new(0, 11, 0), Color3.fromRGB(190, 195, 205), Enum.Material.Metal, { CanCollide = false })
+		local glow = make("Part", {
+			Anchored = true,
+			CanCollide = false,
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.new(2.5, 2.5, 2.5),
+			Position = p + Vector3.new(3, 3.3, 3),
+			Color = Color3.fromRGB(120, 255, 80),
+			Material = Enum.Material.Neon,
+		}, b.Folder)
+		make("PointLight", { Color = glow.Color, Range = 12, Brightness = 2 }, glow)
+		local bob = TweenInfo.new(0.55, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+		TweenService:Create(head, bob, { Position = head.Position - Vector3.new(0, 5, 0) }):Play()
+	end
+	if b.Wrecked then
+		wreckVisual(b)
+	end
+end
+
+local function rebuildReactor(plot, data)
+	local b = plot.B.Reactor
+	b.Folder:ClearAllChildren()
+	b.Saved = {}
+	local level = data.Upgrades.Reactor
+	local p = plot.Origin + L.REACTOR_SPOT
+	box(b.Folder, Vector3.new(26, 1, 26), p + Vector3.new(0, 0.5, 0), Color3.fromRGB(50, 52, 58), Enum.Material.DiamondPlate)
+	if level > 0 then
+		local height = 16 + math.min(level, 30) * 0.5
+		local width = 14 + math.min(level, 30) * 0.2
+		cylinderUp(b.Folder, height, width, p + Vector3.new(0, height / 2 + 1, 0), Color3.fromRGB(215, 215, 220), Enum.Material.Concrete)
+		local core = make("Part", {
+			Anchored = true,
+			CanCollide = false,
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.one * (width * 0.6),
+			Position = p + Vector3.new(0, height + 1, 0),
+			Color = Color3.fromRGB(80, 200, 255),
+			Material = Enum.Material.Neon,
+		}, b.Folder)
+		make("PointLight", { Color = core.Color, Range = 30, Brightness = 3 }, core)
+		local pulse = TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+		TweenService:Create(core, pulse, { Size = core.Size * 1.25 }):Play()
+	end
+	if b.Wrecked then
+		wreckVisual(b)
+	end
+end
+
+local function rebuildBank(plot, data)
+	local b = plot.B.Bank
+	b.Folder:ClearAllChildren()
+	b.Saved = {}
+	local p = plot.Origin + L.BANK_SPOT
+	box(b.Folder, Vector3.new(18, 1, 12), p + Vector3.new(0, 0.5, 0), Color3.fromRGB(200, 200, 195), Enum.Material.Marble)
+	box(b.Folder, Vector3.new(16, 9, 10), p + Vector3.new(0, 5.5, 0), Color3.fromRGB(235, 235, 228), Enum.Material.Marble)
+	make("WedgePart", {
+		Anchored = true,
+		Size = Vector3.new(18, 4, 6),
+		CFrame = CFrame.new(p + Vector3.new(0, 12, -3)) * CFrame.Angles(0, math.rad(180), 0),
+		Color = Color3.fromRGB(225, 225, 218),
+		Material = Enum.Material.Marble,
+	}, b.Folder)
+	make("WedgePart", {
+		Anchored = true,
+		Size = Vector3.new(18, 4, 6),
+		CFrame = CFrame.new(p + Vector3.new(0, 12, 3)),
+		Color = Color3.fromRGB(225, 225, 218),
+		Material = Enum.Material.Marble,
+	}, b.Folder)
+	for x = -6, 6, 4 do
+		cylinderUp(b.Folder, 9, 1.4, p + Vector3.new(x, 5.5, -5.6), Color3.fromRGB(245, 245, 240), Enum.Material.Marble)
+	end
+	box(b.Folder, Vector3.new(4, 6, 0.4), p + Vector3.new(0, 4, -5.2), Color3.fromRGB(255, 200, 60), Enum.Material.Neon)
+	if b.Wrecked then
+		wreckVisual(b)
+	end
+end
+
+local function rebuildAirDefense(plot, data)
+	local b = plot.B.AirDefense
+	b.Folder:ClearAllChildren()
+	b.Saved = {}
+	plot.Turrets = {}
+	local p = plot.Origin + L.AIR_HQ_SPOT
+	box(b.Folder, Vector3.new(8, 6, 8), p + Vector3.new(0, 3, 0), Color3.fromRGB(70, 80, 70), Enum.Material.Metal)
+	local dish = make("Part", {
+		Anchored = true,
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.6, 7, 7),
+		CFrame = CFrame.new(p + Vector3.new(0, 9, 0)) * CFrame.Angles(0, 0, math.rad(60)),
+		Color = Color3.fromRGB(200, 205, 210),
+		Material = Enum.Material.Metal,
+	}, b.Folder)
+	local spin = TweenInfo.new(4, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1)
+	TweenService:Create(dish, spin, { CFrame = dish.CFrame * CFrame.Angles(math.rad(180), 0, 0) }):Play()
+
+	for i = 1, math.min(data.Upgrades.AATurrets, #L.TURRET_SPOTS) do
+		local spot = plot.Origin + L.TURRET_SPOTS[i]
+		cylinderUp(b.Folder, 4, 7, spot + Vector3.new(0, 2, 0), Color3.fromRGB(70, 75, 70), Enum.Material.Metal)
+		local headCFrame = CFrame.lookAt(spot + Vector3.new(0, 5.5, 0), spot + Vector3.new(0, 30, -40))
+		local head = make("Part", {
+			Name = "TurretHead",
+			Anchored = true,
+			Size = Vector3.new(4, 3, 4),
+			CFrame = headCFrame,
+			Color = L.OLIVE,
+			Material = Enum.Material.Metal,
+		}, b.Folder)
+		for _, side in ipairs({ -0.9, 0.9 }) do
+			weldTo(head, make("Part", {
+				Size = Vector3.new(0.6, 0.6, 6),
+				CFrame = headCFrame * CFrame.new(side, 0.3, -4.5),
+				Color = Color3.fromRGB(40, 40, 40),
+				Material = Enum.Material.Metal,
+			}, head))
+		end
+		table.insert(plot.Turrets, head)
+	end
+	if b.Wrecked then
+		wreckVisual(b)
+	end
+end
+
+local function clearDefenseParts(plot)
+	for part, record in pairs(defenseByPart) do
+		if record.Plot == plot then
+			defenseByPart[part] = nil
+		end
+	end
+end
+
+local function buildSoldier(plot, i)
+	local angle = math.rad((i - 1) * 30)
+	local center = plot.Origin + Vector3.new(30, 0, 18)
+	local p = center + Vector3.new(math.cos(angle) * 18, 0, math.sin(angle) * 18)
+	local facing = CFrame.lookAt(p + Vector3.new(0, 3, 0), p + Vector3.new(0, 3, 0) + (p - center))
+	local torso = make("Part", {
+		Name = "Soldier",
+		Anchored = true,
+		CanCollide = false,
+		Size = Vector3.new(2, 2, 1),
+		CFrame = facing,
+		Color = L.OLIVE,
+		Material = Enum.Material.Fabric,
+	}, plot.DefenseFolder)
+	local function piece(size, offset, color, material)
+		local part = make("Part", { Size = size, CFrame = facing * offset, Color = color, Material = material or Enum.Material.SmoothPlastic }, torso)
+		weldTo(torso, part)
+		part.CanQuery = true
+	end
+	piece(Vector3.new(2, 2, 1), CFrame.new(0, -2, 0), Color3.fromRGB(60, 70, 45), Enum.Material.Fabric)
+	piece(Vector3.new(1.2, 1.2, 1.2), CFrame.new(0, 1.6, 0), Color3.fromRGB(205, 160, 125))
+	piece(Vector3.new(1.5, 0.7, 1.5), CFrame.new(0, 2.3, 0), Color3.fromRGB(70, 85, 50), Enum.Material.Metal)
+	piece(Vector3.new(0.4, 0.4, 3), CFrame.new(0.9, 0, -1.2), Color3.fromRGB(30, 30, 30), Enum.Material.Metal)
+
+	local patrol = TweenInfo.new(2 + math.random() * 2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+	local tween = TweenService:Create(torso, patrol, { CFrame = facing * CFrame.new(3, 0, 0) })
+	tween:Play()
+	local record = { Kind = "Soldier", Plot = plot, Root = torso, Tween = tween, Health = Config.SoldierHealth, NextShot = 0 }
+	table.insert(plot.Soldiers, record)
+	defenseByPart[torso] = record
+	for _, child in ipairs(torso:GetChildren()) do
+		if child:IsA("BasePart") then
+			defenseByPart[child] = record
+		end
+	end
+end
+
+local function buildTroopTurret(plot, spot)
+	local p = plot.Origin + spot
+	local base = box(plot.DefenseFolder, Vector3.new(5, 4, 5), p + Vector3.new(0, 2, 0), Color3.fromRGB(55, 58, 62), Enum.Material.DiamondPlate)
+	local headCFrame = CFrame.lookAt(p + Vector3.new(0, 5.5, 0), p + Vector3.new(0, 5.5, 10))
+	local head = make("Part", {
+		Name = "TroopTurretHead",
+		Anchored = true,
+		Size = Vector3.new(3.5, 2.5, 3.5),
+		CFrame = headCFrame,
+		Color = Color3.fromRGB(150, 60, 50),
+		Material = Enum.Material.Metal,
+	}, plot.DefenseFolder)
+	local barrel = weldTo(head, make("Part", {
+		Size = Vector3.new(0.7, 0.7, 5),
+		CFrame = headCFrame * CFrame.new(0, 0, -4),
+		Color = Color3.fromRGB(35, 35, 35),
+		Material = Enum.Material.Metal,
+	}, head))
+	barrel.CanQuery = true
+	local record = { Kind = "TroopTurret", Plot = plot, Root = head, Health = Config.TroopTurretHealth, NextShot = 0 }
+	table.insert(plot.TroopTurrets, record)
+	defenseByPart[head] = record
+	defenseByPart[barrel] = record
+	defenseByPart[base] = record
+end
+
+local function rebuildBarracks(plot, data)
+	local b = plot.B.Barracks
+	b.Folder:ClearAllChildren()
+	b.Saved = {}
+	local p = plot.Origin + L.BARRACKS_SPOT
+	box(b.Folder, Vector3.new(18, 7, 10), p + Vector3.new(0, 3.5, 0), Color3.fromRGB(95, 105, 75), Enum.Material.Concrete)
+	box(b.Folder, Vector3.new(19, 1, 11), p + Vector3.new(0, 7.5, 0), Color3.fromRGB(70, 80, 55), Enum.Material.Metal)
+	box(b.Folder, Vector3.new(4, 5, 0.4), p + Vector3.new(0, 2.5, -5.1), Color3.fromRGB(40, 40, 40))
+	cylinderUp(b.Folder, 12, 0.4, p + Vector3.new(8, 13, 0), Color3.fromRGB(200, 200, 200), Enum.Material.Metal)
+	box(b.Folder, Vector3.new(0.2, 2.5, 4), p + Vector3.new(8, 17.5, 2), Color3.fromRGB(200, 40, 40))
+
+	clearDefenseParts(plot)
+	plot.DefenseFolder:ClearAllChildren()
+	plot.Soldiers = {}
+	plot.TroopTurrets = {}
+	for i = 1, data.Upgrades.Soldiers do
+		buildSoldier(plot, i)
+	end
+	for i = 1, math.min(data.Upgrades.TroopTurrets, #L.TROOP_TURRET_SPOTS) do
+		buildTroopTurret(plot, L.TROOP_TURRET_SPOTS[i])
+	end
+	if b.Wrecked then
+		wreckVisual(b)
+	end
+end
+
+local function rebuildDock(plot, data)
+	plot.DockFolder:ClearAllChildren()
+	local o = plot.Origin
+	box(plot.DockFolder, Vector3.new(10, 1, 50), o + Vector3.new(0, 0.2, 95), Color3.fromRGB(120, 90, 60), Enum.Material.WoodPlanks)
+	local boatCFrame = CFrame.new(o + Vector3.new(14, -2.5, 122))
+	local length = 18 + data.Upgrades.Boat
+	box(plot.DockFolder, Vector3.new(7, 3, length), boatCFrame.Position, Color3.fromRGB(90, 95, 100), Enum.Material.Metal)
+	box(plot.DockFolder, Vector3.new(5, 3, 5), boatCFrame.Position + Vector3.new(0, 3, 2), Color3.fromRGB(200, 200, 205), Enum.Material.Metal)
+	-- RAID pad on the base edge
+	local raidPad = box(plot.DockFolder, Vector3.new(8, 0.6, 8), o + L.DOCK_SPOT + Vector3.new(0, 0.3, 0), Color3.fromRGB(60, 160, 255), Enum.Material.Neon)
+	makeBillboard(raidPad, "⚔ RAID BY BOAT", UDim2.fromScale(14, 3), Vector3.new(0, 4, 0), Color3.fromRGB(150, 210, 255))
+end
+
+local function inCityRing(x, z, practice)
+	if practice then
+		return true
+	end
+	return (math.abs(x) > 78 or math.abs(z) > 78)
+		and not (math.abs(x) < 14 and z > 60)
+		and (Vector3.new(x, 0, z) - L.DEPOT_SPOT).Magnitude > 24
+end
+
+-- Your country: the island under your base, with a city around the edge.
+local function buildCity(target, level, skin, practice)
+	target.CountryFolder:ClearAllChildren()
+	target.Buildings = {}
+	target.Version += 1
+	local size = practice and 160 or Config.IslandSize
+	target.IslandSize = size
+	box(target.CountryFolder, Vector3.new(size, 14, size), target.Origin + Vector3.new(0, -7, 0), skin.Ground, skin.Material, { Name = "Island" })
+
+	local rng = Random.new(level * 1000 + (practice and 3 or 7))
+	local count = practice and 45 or (24 + level * 10)
+	local half = size / 2 - 8
+	local placed, tries = 0, 0
+	while placed < count and tries < count * 30 do
+		tries += 1
+		local x = rng:NextNumber(-half, half)
+		local z = rng:NextNumber(-half, half)
+		if inCityRing(x, z, practice) then
+			placed += 1
+			local h = rng:NextNumber(6, 16 + level * 5)
+			local w = rng:NextNumber(5, 8)
+			local pos = target.Origin + Vector3.new(x, h / 2, z)
+			local color = skin.Buildings[rng:NextInteger(1, #skin.Buildings)]
+			local part = box(target.CountryFolder, Vector3.new(w, h, w), pos, color, skin.BuildingMaterial)
+			table.insert(target.Buildings, { Part = part, Size = part.Size, Position = pos, Color = color })
+		end
+	end
+end
+
+-- A random spot in someone's city (where nukes land)
+local function cityPoint(target)
+	local half = (target.IslandSize or Config.IslandSize) / 2 - 10
+	for _ = 1, 40 do
+		local x = (math.random() * 2 - 1) * half
+		local z = (math.random() * 2 - 1) * half
+		if inCityRing(x, z, target.Practice) then
+			return target.Origin + Vector3.new(x, 0, z)
+		end
+	end
+	return target.Origin + Vector3.new(0, 0, -95)
+end
+
+local function buildCountry(plot, data)
+	local skin = Config.CountrySkins[data.EquippedCountry] or Config.CountrySkins.Grassland
+	buildCity(plot, data.Upgrades.CountrySize, skin, false)
+end
+
+-- Practice island for when nobody else is on the server
+local practicePlot = {
+	Practice = true,
+	Owner = nil,
+	Origin = Vector3.new(0, 0, 0), -- centre of the ring
+	B = {},
+	Buildings = {},
+	Turrets = {},
+	Version = 0,
+	ShieldUntil = 0,
+}
+practicePlot.Folder = make("Folder", { Name = "PracticeIsland" }, workspace)
+practicePlot.CountryFolder = practicePlot.Folder
+buildCity(practicePlot, 3, Config.CountrySkins.Desert, true)
+do
+	local label = anchorPart(practicePlot.Origin + Vector3.new(0, 60, 0), worldFolder)
+	local gui = makeBillboard(label, "PRACTICE ISLAND", UDim2.fromScale(50, 10), Vector3.zero, Color3.fromRGB(255, 220, 120))
+	gui.MaxDistance = 3000
+end
+
+---------------------------------------------------------------------------
+-- Upgrade pads (step on green = cash, purple = gems)
+---------------------------------------------------------------------------
+local buyUpgrade -- defined below
+
+updatePadLabels = function(plot, data)
+	for id, label in pairs(plot.PadLabels) do
+		local info = Config.Upgrades[id]
+		local level = data.Upgrades[id]
+		local cap = info.Max
+		if id == "AATurrets" then
+			cap = math.min(cap, Config.MaxAATurrets(data.Rank))
+		end
+		if level >= info.Max then
+			label.Text = string.format("%s\nMAX", info.Name)
+		elseif level >= cap then
+			label.Text = string.format("%s  Lv %d\nRank up to unlock more", info.Name, level)
+		elseif id == "Reactor" then
+			local now = Config.ReactorPerSecond(data)
+			local nextData = { Upgrades = { Reactor = level + 1 }, Rebirths = data.Rebirths }
+			local gain = Config.ReactorPerSecond(nextData) - now
+			label.Text = string.format(
+				"Reactor  Lv %d/%d  (+$%s/s)\n$%s  |  R$%d",
+				level,
+				info.Max,
+				Config.Format(gain),
+				Config.Format(Config.UpgradeCost(id, level)),
+				Config.RobuxUpgradePrice("Upgrade", id, level)
+			)
+		else
+			label.Text = string.format(
+				"%s  Lv %d\n$%s  |  R$%d",
+				info.Name,
+				level,
+				Config.Format(Config.UpgradeCost(id, level)),
+				Config.RobuxUpgradePrice("Upgrade", id, level)
+			)
+		end
+	end
+	for _, building in pairs(plot.B) do
+		updateBuildingLabel(plot, building)
+	end
+	for id, prompts in pairs(plot.PadPrompts or {}) do
+		local level = data.Upgrades[id]
+		local maxed = level >= Config.Upgrades[id].Max
+		prompts.Cash.ActionText = maxed and "MAX" or ("Upgrade  $" .. Config.Format(Config.UpgradeCost(id, level)))
+		prompts.Cash.ObjectText = Config.Upgrades[id].Name .. "  Lv " .. level
+		prompts.RobuxLabel.Text = maxed and "MAX" or ("R$" .. Config.RobuxUpgradePrice("Upgrade", id, level) .. " (click)")
+	end
+	for id, prompt in pairs(plot.DepotPrompts or {}) do
+		prompt.ObjectText = "x" .. (data.Specials[id] or 0)
+	end
+end
+
+local promptRobuxUpgrade -- defined below
+
+local function buildUpgradePads(plot)
+	plot.PadLabels = {}
+	plot.PadPrompts = {}
+	for buildingId, upgradeIds in pairs(Config.BuildingUpgrades) do
+		local anchor = L.PAD_ANCHORS[buildingId]
+		for i, id in ipairs(upgradeIds) do
+			local base = plot.Origin + anchor + Vector3.new((i - 1) * 13, 0, 0)
+			local station = box(plot.Folder, Vector3.new(6, 2.5, 6), base + Vector3.new(3, 1.25, 0), Color3.fromRGB(55, 58, 66), Enum.Material.DiamondPlate)
+			box(plot.Folder, Vector3.new(5, 0.3, 5), base + Vector3.new(3, 2.65, 0), Color3.fromRGB(90, 220, 120), Enum.Material.Neon, { CanCollide = false })
+			local prompts = {}
+			-- Robux option: a purple button you click with the mouse
+			local robuxButton = box(plot.Folder, Vector3.new(4, 1.2, 4), base + Vector3.new(9, 0.6, 0), Color3.fromRGB(0, 170, 90), Enum.Material.Neon)
+			local _, robuxLabel = makeBillboard(robuxButton, "R$", UDim2.fromScale(6, 2), Vector3.new(0, 2.5, 0), Color3.fromRGB(120, 255, 170))
+			robuxLabel.Parent.MaxDistance = 60
+			local clicker = make("ClickDetector", { MaxActivationDistance = 40 }, robuxButton)
+			clicker.MouseClick:Connect(function(who)
+				if who ~= plot.Owner then
+					fire(R.Notify, who, "That's not your base.")
+					return
+				end
+				local ok, message = promptRobuxUpgrade(who, "Upgrade", id)
+				if not ok and message then
+					fire(R.Notify, who, message)
+				end
+			end)
+			prompts.RobuxLabel = robuxLabel
+			for _, info in ipairs({
+				{ Currency = "Cash", Key = Enum.KeyCode.E, Offset = Vector2.new(0, 0) },
+			}) do
+				local prompt = make("ProximityPrompt", {
+					ActionText = "Upgrade",
+					ObjectText = Config.Upgrades[id].Name,
+					KeyboardKeyCode = info.Key,
+					GamepadKeyCode = info.Currency == "Cash" and Enum.KeyCode.ButtonX or Enum.KeyCode.ButtonY,
+					HoldDuration = 0,
+					MaxActivationDistance = 9,
+					RequiresLineOfSight = false,
+					UIOffset = info.Offset,
+				}, station)
+				prompt.Triggered:Connect(function(who)
+					if who ~= plot.Owner then
+						fire(R.Notify, who, "That's not your base.")
+						return
+					end
+					local ok, message = buyUpgrade(who, id, info.Currency)
+					if not ok and message then
+						fire(R.Notify, who, message)
+					end
+				end)
+				prompts[info.Currency] = prompt
+			end
+			plot.PadPrompts[id] = prompts
+			local labelAnchor = anchorPart(base + Vector3.new(3, 6, 0), plot.Folder)
+			local _, label = makeBillboard(labelAnchor, "", UDim2.fromScale(12, 3), Vector3.zero, Color3.new(1, 1, 1))
+			label.Parent.MaxDistance = 60
+			plot.PadLabels[id] = label
+		end
+	end
+end
+
+local function rebuildDepot(plot, data)
+	local b = plot.B.Depot
+	b.Folder:ClearAllChildren()
+	b.Saved = {}
+	local p = plot.Origin + L.DEPOT_SPOT
+	box(b.Folder, Vector3.new(40, 1, 16), p + Vector3.new(0, 0.5, 0), Color3.fromRGB(45, 45, 52), Enum.Material.DiamondPlate)
+	local colors = { Airstrike = Color3.fromRGB(230, 120, 40), Barrage = Color3.fromRGB(230, 70, 40), Hannibal = Color3.fromRGB(160, 50, 220) }
+	for id, x in pairs(L.DEPOT_WEAPONS) do
+		box(b.Folder, Vector3.new(6, 4, 6), p + Vector3.new(x, 3, 0), Color3.fromRGB(70, 72, 80), Enum.Material.Metal)
+		box(b.Folder, Vector3.new(4, 0.6, 4), p + Vector3.new(x, 5.3, 0), colors[id], Enum.Material.Neon, { CanCollide = false })
+	end
+	if b.Wrecked then
+		wreckVisual(b)
+	end
+end
+
+---------------------------------------------------------------------------
+-- The whole plot
+---------------------------------------------------------------------------
+local function buildPlot(player, index, data)
+	local o = plotOrigin(index)
+	local folder = make("Folder", { Name = "Plot_" .. player.Name }, plotsFolder)
+	local plot = {
+		Index = index,
+		Owner = player,
+		Origin = o,
+		Folder = folder,
+		DefenseFolder = make("Folder", { Name = "Defenses" }, folder),
+		DockFolder = make("Folder", { Name = "Dock" }, folder),
+		CountryFolder = make("Folder", { Name = "Country" }, folder),
+		CountryCenter = o,
+		IslandSize = Config.IslandSize,
+		SpawnCFrame = CFrame.lookAt(o + L.SPAWN_SPOT, o + L.SPAWN_SPOT + Vector3.new(0, 0, -10)),
+		B = {},
+		Buildings = {},
+		Pads = {},
+		Turrets = {},
+		Soldiers = {},
+		TroopTurrets = {},
+		Raider = nil,
+		RaidEndsAt = 0,
+		Plundered = {},
+		Version = 0,
+		NextLaunch = 0,
+		SpecialReadyAt = 0,
+		ShieldUntil = now() + Config.JoinShield,
+		LockReadyAt = 0,
+		TargetUserId = 0,
+	}
+
+	box(folder, Vector3.new(140, 0.4, 140), o + Vector3.new(0, 0, 0), Color3.fromRGB(75, 85, 78), Enum.Material.Concrete, { Name = "BasePad" })
+
+	plot.Shield = make("Part", {
+		Name = "ShieldBubble",
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		CastShadow = false,
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.one * 260,
+		Position = o,
+		Color = Color3.fromRGB(90, 170, 255),
+		Material = Enum.Material.ForceField,
+		Transparency = 1,
+	}, folder)
+
+	local signPart = anchorPart(o + L.LAUNCH_SPOT + Vector3.new(0, 30, 0), folder)
+	local _, signLabel = makeBillboard(signPart, player.DisplayName .. "'s Base", UDim2.fromScale(30, 6))
+	signLabel.Parent.MaxDistance = 2000
+	plot.SignLabel = signLabel
+
+	makeBuilding(plot, "Launch", L.LAUNCH_SPOT, 12)
+	makeBuilding(plot, "Mine", L.MINE_SPOT, 22)
+	makeBuilding(plot, "Reactor", L.REACTOR_SPOT, 34)
+	makeBuilding(plot, "Bank", L.BANK_SPOT, 18)
+	makeBuilding(plot, "AirDefense", L.AIR_HQ_SPOT, 16)
+	makeBuilding(plot, "Barracks", L.BARRACKS_SPOT, 14)
+	makeBuilding(plot, "Depot", L.DEPOT_SPOT, 14)
+
+	-- Weapons Depot: fire special weapons from here
+	plot.DepotPrompts = {}
+	for id, x in pairs(L.DEPOT_WEAPONS) do
+		local holder = anchorPart(o + L.DEPOT_SPOT + Vector3.new(x, 4, 0), folder)
+		plot.DepotPrompts[id] = make("ProximityPrompt", {
+			ActionText = "Fire " .. Config.Specials[id].Name,
+			ObjectText = "x0",
+			HoldDuration = 0,
+			MaxActivationDistance = 12,
+			RequiresLineOfSight = false,
+		}, holder)
+	end
+
+	-- Launch prompts
+	local console = plot.B.Launch.Anchor
+	plot.LaunchPrompt = make("ProximityPrompt", {
+		ActionText = "Launch Nuke",
+		ObjectText = "Launch Control",
+		KeyboardKeyCode = Enum.KeyCode.F,
+		HoldDuration = 0,
+		MaxActivationDistance = 20,
+		RequiresLineOfSight = false,
+	}, console)
+	plot.SkillPrompt = make("ProximityPrompt", {
+		ActionText = "Nuke Skill Tree",
+		ObjectText = "Launch Control",
+		KeyboardKeyCode = Enum.KeyCode.G,
+		HoldDuration = 0,
+		MaxActivationDistance = 20,
+		RequiresLineOfSight = false,
+		UIOffset = Vector2.new(0, -60),
+	}, console)
+
+	-- Plunder prompts (only active for the raider during a raid)
+	plot.PlunderPrompts = {}
+	for id in pairs(L.PLUNDER) do
+		plot.PlunderPrompts[id] = make("ProximityPrompt", {
+			ActionText = "Plunder",
+			ObjectText = Config.BuildingNames[id],
+			HoldDuration = Config.RaidHoldTime,
+			MaxActivationDistance = 50,
+			RequiresLineOfSight = false,
+			Enabled = false,
+			UIOffset = Vector2.new(0, 60),
+		}, plot.B[id].Anchor)
+	end
+
+	-- Bank collect pad
+	local collect = box(folder, Vector3.new(7, 0.4, 7), o + L.BANK_COLLECT_SPOT + Vector3.new(0, 0.2, 0), Color3.fromRGB(255, 200, 60), Enum.Material.Neon, { CanCollide = false })
+	makeBillboard(collect, "COLLECT", UDim2.fromScale(8, 2), Vector3.new(0, 3, 0), Color3.fromRGB(255, 220, 120))
+	local collectCooldown = 0
+	collect.Touched:Connect(function(hit)
+		local who = hit.Parent and Players:GetPlayerFromCharacter(hit.Parent)
+		if who ~= player or os.clock() < collectCooldown then
+			return
+		end
+		collectCooldown = os.clock() + 1
+		if not isWorking(plot, "Reactor") then
+			fire(R.Notify, player, "Your Reactor is wrecked! Repair it first.")
+			return
+		end
+		local amount = math.floor(data.BankStored)
+		if amount <= 0 then
+			return
+		end
+		data.Cash += amount
+		data.BankStored = 0
+		progressQuest(player, "Collect")
+		fire(R.Notify, player, "Collected $" .. Config.Format(amount) .. " from the Reactor!")
+		refresh(player)
+	end)
+
+	rebuildLaunch(plot, data)
+	rebuildMine(plot, data)
+	rebuildReactor(plot, data)
+	rebuildBank(plot, data)
+	rebuildAirDefense(plot, data)
+	rebuildBarracks(plot, data)
+	rebuildDock(plot, data)
+	rebuildDepot(plot, data)
+	buildCountry(plot, data)
+	buildUpgradePads(plot)
+	updatePadLabels(plot, data)
+	return plot
+end
+
+local function rebuildAll(plot, data)
+	rebuildLaunch(plot, data)
+	rebuildMine(plot, data)
+	rebuildReactor(plot, data)
+	rebuildBank(plot, data)
+	rebuildAirDefense(plot, data)
+	rebuildBarracks(plot, data)
+	rebuildDock(plot, data)
+	rebuildDepot(plot, data)
+	buildCountry(plot, data)
+end
+
+---------------------------------------------------------------------------
+-- Effects
+---------------------------------------------------------------------------
+local function floatingText(position, text, color)
+	local part = anchorPart(position, worldFolder)
+	local gui, label = makeBillboard(part, text, UDim2.fromScale(30, 7), Vector3.zero, color or Color3.fromRGB(110, 255, 120))
+	gui.MaxDistance = 2000
+	local info = TweenInfo.new(2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	TweenService:Create(gui, info, { StudsOffset = Vector3.new(0, 25, 0) }):Play()
+	TweenService:Create(label, info, { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
+	Debris:AddItem(part, 2.2)
+end
+
+local function smallBlast(position, size, color)
+	local ball = make("Part", {
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		CastShadow = false,
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.one * 2,
+		Position = position,
+		Color = color or Color3.fromRGB(255, 170, 60),
+		Material = Enum.Material.Neon,
+	}, worldFolder)
+	TweenService:Create(ball, TweenInfo.new(0.6), { Size = Vector3.one * size, Transparency = 1 }):Play()
+	Debris:AddItem(ball, 0.7)
+end
+
+local function bigBlast(position, radius, mushroom, skin)
+	skin = skin or Config.RocketSkins.Classic
+	local explosion = Instance.new("Explosion")
+	explosion.Position = position + Vector3.new(0, 4, 0)
+	explosion.BlastRadius = radius
+	explosion.BlastPressure = 0
+	explosion.DestroyJointRadiusPercent = 0
+	explosion.ExplosionType = Enum.ExplosionType.NoCraters
+	explosion.Parent = workspace
+
+	local flash = make("Part", {
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		CastShadow = false,
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(4, 4, 4),
+		Position = position,
+		Color = skin.Blast,
+		Material = Enum.Material.Neon,
+	}, worldFolder)
+	TweenService:Create(flash, TweenInfo.new(1.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.one * radius * 2.6,
+		Transparency = 1,
+	}):Play()
+	Debris:AddItem(flash, 1.3)
+
+	if not mushroom then
+		return
+	end
+	local stem = make("Part", {
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		CastShadow = false,
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(4, 10, 10),
+		CFrame = CFrame.new(position) * CFrame.Angles(0, 0, math.rad(90)),
+		Color = skin.Cloud,
+		Transparency = 0.1,
+	}, worldFolder)
+	local cap = make("Part", {
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		CastShadow = false,
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(10, 10, 10),
+		Position = position + Vector3.new(0, 5, 0),
+		Color = skin.Blast,
+		Material = Enum.Material.Neon,
+	}, worldFolder)
+	local height = 70 + radius * 0.4
+	local rise = TweenInfo.new(1.6, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+	TweenService:Create(stem, rise, {
+		Size = Vector3.new(height, radius * 0.35, radius * 0.35),
+		CFrame = CFrame.new(position + Vector3.new(0, height / 2, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+	}):Play()
+	TweenService:Create(cap, rise, {
+		Size = Vector3.one * radius * 1.1,
+		Position = position + Vector3.new(0, height, 0),
+		Color = skin.Cloud,
+	}):Play()
+	task.delay(2.2, function()
+		local fade = TweenInfo.new(1.5)
+		TweenService:Create(stem, fade, { Transparency = 1 }):Play()
+		TweenService:Create(cap, fade, { Transparency = 1 }):Play()
+	end)
+	Debris:AddItem(stem, 4)
+	Debris:AddItem(cap, 4)
+end
+
+local function flattenNear(plot, position, radius)
+	local scorch = TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	local regrow = TweenInfo.new(1.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	local flat = Vector3.new(position.X, 0, position.Z)
+	for _, b in ipairs(plot.Buildings) do
+		if b.Part.Parent and not b.Down and (Vector3.new(b.Position.X, 0, b.Position.Z) - flat).Magnitude <= radius then
+			b.Down = true
+			TweenService:Create(b.Part, scorch, {
+				Size = Vector3.new(b.Size.X, 1, b.Size.Z),
+				Position = Vector3.new(b.Position.X, b.Position.Y - b.Size.Y / 2 + 0.5, b.Position.Z),
+				Color = Color3.fromRGB(35, 30, 28),
+			}):Play()
+			task.delay(6 + math.random() * 2, function()
+				if b.Part.Parent then
+					TweenService:Create(b.Part, regrow, { Size = b.Size, Position = b.Position, Color = b.Color }):Play()
+				end
+				b.Down = false
+			end)
+		end
+	end
+end
+
+local function turretFire(victimPlot, position)
+	local turrets = victimPlot.Turrets
+	if #turrets == 0 then
+		return
+	end
+	local head = turrets[math.random(1, #turrets)]
+	if not head.Parent then
+		return
+	end
+	local from = head.Position
+	head.CFrame = CFrame.lookAt(from, position)
+	local distance = (position - from).Magnitude
+	local tracerPart = make("Part", {
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		CastShadow = false,
+		Size = Vector3.new(0.5, 0.5, distance),
+		CFrame = CFrame.lookAt(from, position) * CFrame.new(0, 0, -distance / 2),
+		Color = Color3.fromRGB(255, 235, 120),
+		Material = Enum.Material.Neon,
+	}, worldFolder)
+	Debris:AddItem(tracerPart, 0.15)
+end
+
+---------------------------------------------------------------------------
+-- Projectiles. They return true if they hit, false if shot down.
+---------------------------------------------------------------------------
+local function makeMissile(cframe, skin)
+	local missile = make("Part", {
+		Name = "Rocket",
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		Size = Vector3.new(3, 3, 12),
+		CFrame = cframe,
+		Color = skin.Body,
+		Material = Enum.Material.Metal,
+	}, worldFolder)
+	make("Fire", { Size = 7, Heat = 0, Color = skin.Trail, SecondaryColor = skin.Blast }, missile)
+	make("PointLight", { Color = skin.Trail, Range = 20, Brightness = 3 }, missile)
+	return missile
+end
+
+-- opts: From, To, Height, Duration, Skin, Victim (plot), Chance (AA), Control (shoot-down flag), OnSpawn
+local function flyArc(opts)
+	local from, to = opts.From, opts.To
+	local missile = makeMissile(CFrame.new(from) * CFrame.Angles(math.rad(90), 0, 0), opts.Skin or Config.RocketSkins.Classic)
+	if opts.OnSpawn then
+		opts.OnSpawn(missile)
+	end
+	local mid = (from + to) / 2 + Vector3.new(0, opts.Height, 0)
+	local interceptAt = nil
+	if opts.Victim and math.random() < (opts.Chance or 0) then
+		interceptAt = 0.6 + math.random() * 0.25
+	end
+	local startTime = os.clock()
+
+	while true do
+		local a = math.min((os.clock() - startTime) / opts.Duration, 1)
+		if opts.Follow and opts.Follow.Parent then
+			to = opts.Follow.Position -- homing (airships move)
+		end
+		local pos = bezier(from, mid, to, a)
+		local ahead = bezier(from, mid, to, math.min(a + 0.02, 1))
+		if (ahead - pos).Magnitude > 0.05 then
+			missile.CFrame = CFrame.lookAt(pos, ahead)
+		else
+			missile.Position = pos
+		end
+		if opts.OnStep then
+			opts.OnStep(missile.CFrame)
+		end
+		local shotDown = opts.Control and opts.Control.Intercepted
+		if (interceptAt and a >= interceptAt and opts.Victim.Folder.Parent) or shotDown then
+			if not shotDown then
+				turretFire(opts.Victim, pos)
+			end
+			smallBlast(pos, 20)
+			missile:Destroy()
+			return false
+		end
+		if opts.Control then
+			opts.Control.Progress = a
+		end
+		if a >= 1 then
+			break
+		end
+		RunService.Heartbeat:Wait()
+	end
+	missile:Destroy()
+	return true
+end
+
+local function makeJet(cframe)
+	local body = make("Part", {
+		Name = "Jet",
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		Size = Vector3.new(3, 2.5, 16),
+		CFrame = cframe,
+		Color = Color3.fromRGB(100, 110, 100),
+		Material = Enum.Material.Metal,
+	}, worldFolder)
+	weldTo(body, make("Part", { Size = Vector3.new(18, 0.6, 5), CFrame = cframe * CFrame.new(0, 0, 1), Color = Color3.fromRGB(85, 95, 85), Material = Enum.Material.Metal }, body))
+	weldTo(body, make("Part", { Size = Vector3.new(0.6, 4, 3), CFrame = cframe * CFrame.new(0, 2, 6.5), Color = Color3.fromRGB(85, 95, 85), Material = Enum.Material.Metal }, body))
+	make("Fire", { Size = 3, Heat = 0, Color = Color3.fromRGB(120, 170, 255) }, body)
+	return body
+end
+
+local function flyJet(target, direction, victimPlot, interceptChance)
+	local flat = Vector3.new(direction.X, 0, direction.Z)
+	local dir = flat.Magnitude > 0.01 and flat.Unit or Vector3.new(1, 0, 0)
+	local altitude = Vector3.new(0, 110, 0)
+	local from = target - dir * 450 + altitude
+	local to = target + dir * 450 + altitude
+	local duration = 3
+	local intercepted = victimPlot ~= nil and math.random() < (interceptChance or 0)
+	local stopAt = intercepted and (0.25 + math.random() * 0.15) or 1
+	local jet = makeJet(CFrame.lookAt(from, to))
+
+	task.spawn(function()
+		local startTime = os.clock()
+		while jet.Parent do
+			local a = math.min((os.clock() - startTime) / duration, 1)
+			local pos = from:Lerp(to, a)
+			jet.CFrame = CFrame.lookAt(pos, pos + dir)
+			if a >= stopAt then
+				if intercepted then
+					turretFire(victimPlot, pos)
+					smallBlast(pos, 20)
+				end
+				jet:Destroy()
+				break
+			end
+			RunService.Heartbeat:Wait()
+		end
+	end)
+
+	if intercepted then
+		task.wait(duration * stopAt)
+		return false
+	end
+	task.wait(duration * 0.42)
+	local dropFrom = from:Lerp(to, 0.42)
+	local bomb = make("Part", {
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.one * 2.5,
+		Position = dropFrom,
+		Color = Color3.fromRGB(40, 40, 40),
+		Material = Enum.Material.Metal,
+	}, worldFolder)
+	local startTime = os.clock()
+	while true do
+		local a = math.min((os.clock() - startTime) / 1.1, 1)
+		bomb.Position = dropFrom:Lerp(target, a * a)
+		if a >= 1 then
+			break
+		end
+		RunService.Heartbeat:Wait()
+	end
+	bomb:Destroy()
+	return true
+end
+
+---------------------------------------------------------------------------
+-- Hitting things
+---------------------------------------------------------------------------
+local function pay(player, amount, position)
+	local data = playerData[player]
+	if not data then
+		return
+	end
+	data.Cash += amount
+	data.TotalNukes += 1
+	if data.Clan ~= "" and typeof(player) == "Instance" then
+		clanPending[data.Clan] = (clanPending[data.Clan] or 0) + 1
+	end
+	progressQuest(player, "Nukes")
+	if position then
+		floatingText(position + Vector3.new(0, 30, 0), "+$" .. Config.Format(amount))
+	end
+end
+
+-- A rocket lands on a country. If it's another player's, their base takes damage.
+local function hitCountry(attacker, targetPlot, position, amount, skin, buildingDamage, mushroom, radius)
+	if not targetPlot.Folder.Parent then
+		return
+	end
+	radius = radius or 40
+	bigBlast(position, radius * (mushroom and 1 or 0.6), mushroom, skin)
+	flattenNear(targetPlot, position, radius)
+	pay(attacker, amount, position)
+	addXP(attacker, targetPlot.Practice and Config.XP.NukePractice or Config.XP.NukePlayer)
+	local victim = targetPlot.Owner
+	if victim and victim ~= attacker and buildingDamage and buildingDamage > 0 then
+		if targetPlot.ShieldUntil <= now() or atWar(attacker, victim) then
+			local damaged = damageRandomBuilding(targetPlot, buildingDamage)
+			if damaged then
+				bigBlast(damaged.Anchor.Position - Vector3.new(0, 8, 0), 14, false, skin)
+				fire(R.Boom, victim, damaged.Anchor.Position, 30)
+				if damaged.Wrecked then
+					warScore(attacker, victim, Config.War.Score.Wreck)
+				end
+			end
+		end
+		progressQuest(attacker, "PlayerHits")
+		warScore(attacker, victim, Config.War.Score.NukeHit)
+		lastAttacker[victim] = attacker
+		fire(R.NukedByRemote, victim, displayName(attacker))
+		refresh(victim)
+	end
+	if playerData[attacker] then
+		fire(R.Boom, attacker, position, radius)
+		refresh(attacker)
+	end
+end
+
+local function newMissileControl(victim)
+	nextMissileId += 1
+	local control = { Id = nextMissileId, Victim = victim, Intercepted = false, Progress = 0 }
+	missiles[control.Id] = control
+	return control
+end
+
+-- One nuke from a pad towards a target plot (another player's, or your own for practice).
+-- One nuke from a pad to a target island. rider = the player rides on top.
+-- Returns hit (bool) and where it landed.
+local function fireNuke(player, from, targetPlot, payout, cam, rider)
+	local data = playerData[player]
+	if not data then
+		return false, nil
+	end
+	local skin = rocketSkin(player)
+	local victim = targetPlot.Owner ~= player and targetPlot.Owner or nil
+	local target = cityPoint(targetPlot)
+	local distance = (target - from).Magnitude
+	local duration = (2.6 + distance / 900) * Config.FlightTimeMultiplier(data)
+	if rider then
+		duration = math.max(duration, 4)
+	end
+	local control = nil
+	local chance = 0
+	if victim and not rider then
+		control = newMissileControl(victim)
+		control.Attacker = player
+		local victimData = playerData[victim]
+		if victimData and isWorking(targetPlot, "AirDefense") then
+			chance = math.max(0, Config.InterceptChance(victimData) - Config.StealthReduction(data))
+		end
+		fire(R.IncomingRemote, victim, control.Id, displayName(player), duration * Config.ShootDownWindow)
+	end
+	local hit = flyArc({
+		From = from,
+		To = target,
+		Height = 150 + distance * 0.18,
+		Duration = duration,
+		Skin = skin,
+		Victim = victim and targetPlot or nil,
+		Chance = chance,
+		Control = control,
+		OnSpawn = cam and function(missile)
+			fire(R.RocketCamRemote, player, missile, duration)
+		end or nil,
+		OnStep = rider and function(cf)
+			local character = player.Character
+			if character then
+				character:PivotTo(cf * CFrame.new(0, 2.5, 0))
+			end
+		end or nil,
+	})
+	if control then
+		missiles[control.Id] = nil
+	end
+	if hit then
+		local damage = victim and Config.NukeBuildingDamage * Config.BuildingDamageMultiplier(data) or 0
+		hitCountry(player, targetPlot, target, payout, skin, damage, true, Config.BlastRadius(data))
+	elseif victim then
+		fire(R.Notify, player, displayName(victim) .. "'s defenses shot down your nuke!")
+	end
+	return hit, target
+end
+
+local function findShip(id)
+	for _, ship in ipairs(airships) do
+		if ship.Id == id and not ship.Gone then
+			return ship
+		end
+	end
+	return nil
+end
+
+local function fireNukeAtShip(player, from, ship)
+	local data = playerData[player]
+	if not data then
+		return
+	end
+	local skin = rocketSkin(player)
+	local distance = (ship.Hull.Position - from).Magnitude
+	local hit = flyArc({
+		From = from,
+		To = ship.Hull.Position,
+		Follow = ship.Hull,
+		Height = 40 + distance * 0.1,
+		Duration = (1.6 + distance / 1200) * Config.FlightTimeMultiplier(data),
+		Skin = skin,
+	})
+	if hit and not ship.Gone then
+		bigBlast(ship.Hull.Position, 30, false, skin)
+		damageShip(ship, player, Config.Airship.NukeDamage * (1 + 0.5 * data.Skills.Yield))
+	end
+end
+
+-- target: { Kind = "Player", UserId = n } | { Kind = "Practice" } | { Kind = "Ship", Id = n }
+-- With no target, fires at the last one you picked.
+local function launch(player, target)
+	local data = playerData[player]
+	local plot = playerPlot[player]
+	if not data or not plot then
+		return false, "Still loading..."
+	end
+	if not isWorking(plot, "Launch") then
+		return false, "Launch Control is wrecked! Hold E on it to repair."
+	end
+	if riding[player] then
+		return false, "You're riding a nuke!"
+	end
+	if now() < plot.NextLaunch then
+		return false, "Silo is reloading!"
+	end
+
+	target = target or plot.LastTarget or { Kind = "Practice" }
+	local ship = nil
+	local targetPlot = nil
+	if target.Kind == "Ship" then
+		ship = findShip(target.Id)
+		if not ship then
+			if plot.LastTarget == target then
+				target = { Kind = "Practice" }
+			else
+				return false, "That airship is gone."
+			end
+		end
+	end
+	if target.Kind == "Player" then
+		local victim = getPlayerById(target.UserId)
+		targetPlot = victim and playerPlot[victim]
+		if not targetPlot then
+			return false, "That player isn't here any more."
+		end
+		if isAlly(player, victim) then
+			return false, "You can't nuke your own clan!"
+		end
+		if targetPlot.ShieldUntil > now() and not atWar(player, victim) then
+			return false, displayName(victim) .. " is shielded right now."
+		end
+		plot.TargetUserId = target.UserId
+	elseif target.Kind ~= "Ship" then
+		target = { Kind = "Practice" }
+		plot.TargetUserId = 0
+	end
+	plot.LastTarget = target
+
+	local count = Config.SiloCount(data)
+	plot.NextLaunch = now() + Config.Cooldown(data)
+	local payout = payoutFor(player)
+	if targetPlot then
+		payout = math.floor(payout * 1.25) -- bonus for hitting a real player
+		if atWar(player, targetPlot.Owner) then
+			payout *= Config.War.PayoutMultiplier
+		end
+	end
+	pushState(player)
+	for i = 1, count do
+		local pad = plot.Pads[i]
+		if pad then
+			pad.Rocket:PivotTo(pad.Rocket:GetPivot() - Vector3.new(0, 30, 0)) -- hide while reloading
+			if ship then
+				task.delay((i - 1) * 0.3, fireNukeAtShip, player, pad.Top, ship)
+			else
+				task.delay((i - 1) * 0.3, fireNuke, player, pad.Top, targetPlot or practicePlot, payout, i == 1)
+			end
+		end
+	end
+	return true
+end
+
+---------------------------------------------------------------------------
+-- Special weapons (Robux only)
+---------------------------------------------------------------------------
+local function runStrike(player, id, targetPlot)
+	local plot = playerPlot[player]
+	local data = playerData[player]
+	if not plot or not data then
+		return
+	end
+	local spec = Config.Specials[id]
+	local skin = rocketSkin(player)
+	local radius = Config.BlastRadius(data)
+	local demolition = Config.BuildingDamageMultiplier(data)
+	local perHit = math.floor(payoutFor(player) * spec.SelfPayout / spec.Hits)
+	local victim = targetPlot.Owner ~= player and targetPlot.Owner or nil
+	local victimData = victim and playerData[victim]
+	local chance = (victimData and isWorking(targetPlot, "AirDefense")) and Config.InterceptChance(victimData) or 0
+	if victim then
+		fire(R.Notify, victim, "⚠ INCOMING! " .. displayName(player) .. " launched a " .. spec.Name .. " at you!")
+	end
+	for _ = 1, spec.Hits do
+		task.spawn(function()
+			local target = cityPoint(targetPlot)
+			local hit
+			if id == "Airstrike" then
+				hit = flyJet(target, Vector3.new(1, 0, -0.4), victim and targetPlot or nil, chance)
+			else
+				local from = plot.Pads[math.random(1, #plot.Pads)].Top
+				local distance = (target - from).Magnitude
+				hit = flyArc({
+					From = from,
+					To = target,
+					Height = 150 + distance * 0.18,
+					Duration = 2.4 + distance / 900 + math.random(),
+					Skin = skin,
+					Victim = victim and targetPlot or nil,
+					Chance = chance,
+				})
+			end
+			if hit then
+				hitCountry(player, targetPlot, target, perHit, skin, victim and Config.SpecialBuildingDamage * demolition or 0, id ~= "Airstrike", id == "Airstrike" and radius * 0.6 or radius)
+			end
+		end)
+		task.wait(id == "Airstrike" and 0.5 or 0.25)
+	end
+end
+
+local function runHannibal(player)
+	local plot = playerPlot[player]
+	local data = playerData[player]
+	if not plot or not data then
+		return
+	end
+	local spec = Config.Specials.Hannibal
+	local skin = rocketSkin(player)
+	R.Notify:FireAllClients("☢ " .. displayName(player) .. " has initiated the HANNIBAL DIRECTIVE! ☢")
+
+	local perHit = math.floor(payoutFor(player) * spec.SelfPayout / 5)
+	for _ = 1, 5 do
+		task.spawn(fireNuke, player, plot.Pads[math.random(1, #plot.Pads)].Top, practicePlot, perHit, false)
+		task.wait(0.2)
+	end
+
+	local reward = math.floor(payoutFor(player) * spec.OtherCountryPayout)
+	for other, otherPlot in pairs(playerPlot) do
+		if other ~= player and not isAlly(player, other) then
+			task.spawn(function()
+				local from = plot.Pads[1].Top
+				local distance = (otherPlot.CountryCenter - from).Magnitude
+				local otherData = playerData[other]
+				local chance = (otherData and isWorking(otherPlot, "AirDefense")) and Config.InterceptChance(otherData) or 0
+				local hitAt = cityPoint(otherPlot)
+				local hit = flyArc({
+					From = from,
+					To = hitAt,
+					Height = 300 + distance * 0.2,
+					Duration = 4 + distance / 900,
+					Skin = skin,
+					Victim = otherPlot,
+					Chance = chance,
+				})
+				if hit and otherPlot.Folder.Parent then
+					hitCountry(player, otherPlot, hitAt, reward, skin, Config.HannibalBuildingDamage, true, 400)
+					if otherPlot.ShieldUntil <= now() then
+						damageRandomBuilding(otherPlot, Config.HannibalBuildingDamage)
+					end
+				elseif otherPlot.Owner.Parent then
+					fire(R.Notify, other, "Your anti-air shot down the Hannibal nuke!")
+				end
+			end)
+		end
+	end
+end
+
+local function useSpecial(player, id, targetUserId)
+	local data = playerData[player]
+	local plot = playerPlot[player]
+	if not data or not plot then
+		return false, "Still loading..."
+	end
+	local spec = type(id) == "string" and Config.Specials[id]
+	if not spec then
+		return false, "Unknown weapon."
+	end
+	if (data.Specials[id] or 0) <= 0 then
+		return false, "No " .. spec.Name .. " charges. Get some in the shop!"
+	end
+	if now() < plot.SpecialReadyAt then
+		return false, "Weapons are cooling down..."
+	end
+
+	local targetPlot = practicePlot
+	if id ~= "Hannibal" and type(targetUserId) == "number" and targetUserId ~= player.UserId then
+		local victim = getPlayerById(targetUserId)
+		local victimPlot = victim and playerPlot[victim]
+		if not victimPlot then
+			return false, "That player isn't here any more."
+		end
+		if isAlly(player, victim) then
+			return false, "You can't attack your own clan!"
+		end
+		if victimPlot.ShieldUntil > now() then
+			return false, displayName(victim) .. " is shielded right now."
+		end
+		targetPlot = victimPlot
+	end
+
+	data.Specials[id] -= 1
+	plot.SpecialReadyAt = now() + Config.SpecialCooldown
+	if targetPlot ~= practicePlot or id == "Hannibal" then
+		plot.ShieldUntil = 0 -- attacking drops your own shield
+	end
+	pushState(player)
+	if id == "Hannibal" then
+		task.spawn(runHannibal, player)
+	else
+		task.spawn(runStrike, player, id, targetPlot)
+	end
+	return true
+end
+
+---------------------------------------------------------------------------
+-- Raids on foot, by boat
+---------------------------------------------------------------------------
+local function tracer(from, to, color)
+	local distance = (to - from).Magnitude
+	if distance < 0.5 then
+		return
+	end
+	local beam = make("Part", {
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		CastShadow = false,
+		Size = Vector3.new(0.18, 0.18, distance),
+		CFrame = CFrame.lookAt(from, to) * CFrame.new(0, 0, -distance / 2),
+		Color = color or Color3.fromRGB(255, 230, 140),
+		Material = Enum.Material.Neon,
+	}, worldFolder)
+	Debris:AddItem(beam, 0.08)
+end
+
+local function setCombat(player, mode, plot)
+	combatPlot[player] = mode and plot or nil
+	player:SetAttribute("Combat", mode)
+	player:SetAttribute("RaidEndsAt", mode and plot.RaidEndsAt or nil)
+end
+
+local function damageDefense(record, amount)
+	if record.Health <= 0 then
+		return false
+	end
+	record.Health -= amount
+	if record.Health > 0 then
+		return false
+	end
+	smallBlast(record.Root.Position, 10)
+	if record.Kind == "Soldier" then
+		if record.Tween then
+			record.Tween:Cancel()
+		end
+		record.Root:Destroy()
+	else
+		record.Root.Color = Color3.fromRGB(30, 30, 30)
+		make("Fire", { Size = 4, Heat = 3 }, record.Root)
+	end
+	return true
+end
+
+local function setPlunderPrompts(plot, enabled)
+	for _, prompt in pairs(plot.PlunderPrompts) do
+		prompt.Enabled = enabled
+	end
+end
+
+local function endRaid(plot, raiderMessage, ownerMessage)
+	local raider = plot.Raider
+	if not raider then
+		return
+	end
+	plot.Raider = nil
+	plot.RaidEndsAt = 0
+	setPlunderPrompts(plot, false)
+	setCombat(raider, nil)
+	local owner = plot.Owner
+	if owner and combatPlot[owner] == plot then
+		setCombat(owner, nil)
+	end
+	raidReadyAt[raider] = now() + Config.RaidCooldown
+
+	if plot.Folder.Parent then
+		plot.ShieldUntil = now() + Config.HitShield
+		local ownerData = playerData[owner]
+		if ownerData then
+			rebuildBarracks(plot, ownerData)
+		end
+	end
+
+	local home = playerPlot[raider]
+	if aliveRoot(raider) and home and raider.Character then
+		raider.Character:PivotTo(home.SpawnCFrame)
+	end
+	if raiderMessage and raider.Parent then
+		fire(R.Notify, raider, raiderMessage)
+	end
+	if ownerMessage and owner and owner.Parent then
+		fire(R.Notify, owner, ownerMessage)
+	end
+	if playerData[raider] then
+		refresh(raider)
+	end
+	if owner and playerData[owner] then
+		refresh(owner)
+	end
+end
+
+local function canRaid(attacker, victim)
+	local attackerPlot = playerPlot[attacker]
+	local victimPlot = victim and playerPlot[victim]
+	if not attackerPlot then
+		return false, "Still loading..."
+	end
+	if not victimPlot then
+		return false, "That player isn't here any more."
+	end
+	if victim == attacker then
+		return false, "You can't raid yourself!"
+	end
+	if isAlly(attacker, victim) then
+		return false, "You can't raid your own clan!"
+	end
+	if combatPlot[attacker] or riding[attacker] then
+		return false, "You're already on a raid!"
+	end
+	local t = now()
+	if t < (raidReadyAt[attacker] or 0) then
+		return false, string.format("Boat is refuelling (%ds).", math.ceil(raidReadyAt[attacker] - t))
+	end
+	if victimPlot.ShieldUntil > t and not atWar(attacker, victim) then
+		return false, displayName(victim) .. "'s base is shielded."
+	end
+	if victimPlot.Raider then
+		return false, "Someone is already raiding that base."
+	end
+	if not aliveRoot(attacker) then
+		return false, "Wait until you respawn."
+	end
+	return true
+end
+
+local function beginRaid(attacker, victim, landing)
+	local victimPlot = playerPlot[victim]
+	local attackerPlot = playerPlot[attacker]
+	local attackerData = playerData[attacker]
+	victimPlot.Raider = attacker
+	victimPlot.RaidEndsAt = now() + Config.RaidDurationFor(attackerData)
+	victimPlot.Plundered = {}
+	victimPlot.PlunderTotal = 0
+	attackerPlot.ShieldUntil = 0
+	setPlunderPrompts(victimPlot, true)
+	setCombat(attacker, "Raid", victimPlot)
+	if aliveRoot(victim) then
+		setCombat(victim, "Defend", victimPlot)
+	end
+	for _, soldier in ipairs(victimPlot.Soldiers) do
+		if soldier.Tween then
+			soldier.Tween:Cancel()
+		end
+	end
+	local spawnAt = landing and (landing + Vector3.new(0, 5, 0)) or (victimPlot.Origin + L.RAIDER_SPAWN)
+	attacker.Character:PivotTo(CFrame.lookAt(spawnAt, victimPlot.Origin + Vector3.new(0, 5, 0)))
+	fire(R.Notify, victim, "⚠ " .. displayName(attacker) .. " landed on your base! Defend it!")
+	fire(R.Notify, attacker, "Landed! PLUNDER the Bank, Reactor and Launch Control (hold E). Return Home when done.")
+	refresh(attacker)
+	refresh(victim)
+end
+
+-- Sail the boat from your dock to theirs, then start the raid.
+local function startBoatRaid(attacker, victim)
+	local ok, message = canRaid(attacker, victim)
+	if not ok then
+		return false, message
+	end
+	local attackerPlot = playerPlot[attacker]
+	local victimPlot = playerPlot[victim]
+	local data = playerData[attacker]
+	riding[attacker] = true
+	local root = aliveRoot(attacker)
+	root.Anchored = true
+
+	local from = attackerPlot.Origin + Vector3.new(0, -2.5, 130)
+	local to = victimPlot.Origin + Vector3.new(0, -2.5, 130)
+	local distance = (to - from).Magnitude
+	local duration = math.clamp(distance / Config.BoatSpeedFor(data), 2, 10)
+	local direction = (to - from).Magnitude > 0.1 and (to - from).Unit or Vector3.new(1, 0, 0)
+
+	local boat = box(worldFolder, Vector3.new(7, 3, 20), from, Color3.fromRGB(90, 95, 100), Enum.Material.Metal, { CanCollide = false, CanQuery = false })
+	local cabin = box(worldFolder, Vector3.new(5, 3, 5), from + Vector3.new(0, 3, 2), Color3.fromRGB(200, 200, 205), Enum.Material.Metal, { CanCollide = false, CanQuery = false })
+	make("Fire", { Size = 3, Heat = 0, Color = Color3.fromRGB(200, 230, 255) }, boat)
+	fire(R.Notify, attacker, "Sailing to " .. displayName(victim) .. "'s base...")
+
+	task.spawn(function()
+		local startTime = os.clock()
+		while true do
+			local a = math.min((os.clock() - startTime) / duration, 1)
+			local pos = from:Lerp(to, a) + Vector3.new(0, math.sin(a * 20) * 0.4, 0)
+			local cf = CFrame.lookAt(pos, pos + direction)
+			boat.CFrame = cf
+			cabin.CFrame = cf * CFrame.new(0, 3, 2)
+			local character = attacker.Character
+			if character and character.Parent then
+				character:PivotTo(cf * CFrame.new(0, 5, -4))
+			end
+			if a >= 1 or not attacker.Parent then
+				break
+			end
+			RunService.Heartbeat:Wait()
+		end
+		boat:Destroy()
+		cabin:Destroy()
+		riding[attacker] = nil
+		local landedRoot = aliveRoot(attacker)
+		if landedRoot then
+			landedRoot.Anchored = false
+		end
+		if not attacker.Parent then
+			return
+		end
+		raidReadyAt[attacker] = 0
+		local stillOk, why = canRaid(attacker, victim)
+		if stillOk then
+			beginRaid(attacker, victim)
+		else
+			local home = playerPlot[attacker]
+			if home and attacker.Character then
+				attacker.Character:PivotTo(home.SpawnCFrame)
+			end
+			fire(R.Notify, attacker, "Raid called off: " .. tostring(why))
+		end
+	end)
+	return true
+end
+
+local function onPlunder(plot, id, who)
+	if plot.Raider ~= who or plot.Plundered[id] then
+		return
+	end
+	local victim = plot.Owner
+	local victimData = playerData[victim]
+	local data = playerData[who]
+	if not victimData or not data then
+		return
+	end
+	plot.Plundered[id] = true
+	plot.PlunderPrompts[id].Enabled = false
+	local stolen = math.floor(victimData.Cash * L.PLUNDER[id])
+	victimData.Cash -= stolen
+	local bonus = math.floor(payoutFor(who) * Config.GroundRaidBonus / 3)
+	data.Cash += stolen + bonus
+	plot.PlunderTotal = (plot.PlunderTotal or 0) + stolen + bonus
+	addXP(who, Config.XP.Plunder)
+	progressQuest(who, "Plunder")
+	warScore(who, victim, Config.War.Score.Plunder)
+	local position = plot.B[id].Anchor.Position
+	floatingText(position, "+$" .. Config.Format(stolen + bonus), Color3.fromRGB(255, 220, 90))
+	smallBlast(position - Vector3.new(0, 10, 0), 12, Color3.fromRGB(255, 210, 60))
+	refresh(who)
+	refresh(victim)
+	local all = true
+	for plunderId in pairs(L.PLUNDER) do
+		if not plot.Plundered[plunderId] then
+			all = false
+		end
+	end
+	if all then
+		endRaid(
+			plot,
+			"RAID COMPLETE! You plundered $" .. Config.Format(plot.PlunderTotal) .. "!",
+			displayName(who) .. " plundered your base!"
+		)
+	end
+end
+
+local function hasLineOfSight(from, root, plot)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { plot.DefenseFolder, worldFolder }
+	local result = workspace:Raycast(from, root.Position - from, params)
+	return result == nil or result.Instance:IsDescendantOf(root.Parent)
+end
+
+local function defenderShoot(record, plot, root, humanoid, range, damage, interval)
+	if record.Health <= 0 or not record.Root.Parent or os.clock() < record.NextShot then
+		return
+	end
+	local from = record.Root.Position
+	if (root.Position - from).Magnitude > range then
+		return
+	end
+	record.NextShot = os.clock() + interval * (0.8 + math.random() * 0.4)
+	local aimAt = record.Kind == "Soldier" and Vector3.new(root.Position.X, from.Y, root.Position.Z) or root.Position
+	if (aimAt - from).Magnitude > 0.1 then
+		record.Root.CFrame = CFrame.lookAt(from, aimAt)
+	end
+	if not hasLineOfSight(from + Vector3.new(0, 0.5, 0), root, plot) then
+		return
+	end
+	tracer(from, root.Position + Vector3.new(math.random() - 0.5, math.random() - 0.5, 0), Color3.fromRGB(255, 110, 80))
+	humanoid:TakeDamage(damage)
+end
+
+task.spawn(function()
+	while true do
+		task.wait(0.15)
+		local t = now()
+		for _, plot in pairs(playerPlot) do
+			local raider = plot.Raider
+			if raider then
+				if t >= plot.RaidEndsAt then
+					endRaid(
+						plot,
+						"Time's up! You got away with $" .. Config.Format(plot.PlunderTotal or 0) .. ".",
+						displayName(raider) .. "'s raid is over."
+					)
+				else
+					local root, humanoid = aliveRoot(raider)
+					if root then
+						if isWorking(plot, "Barracks") then
+							for _, soldier in ipairs(plot.Soldiers) do
+								defenderShoot(soldier, plot, root, humanoid, Config.SoldierRange, Config.SoldierDamage, 1)
+							end
+						end
+						for _, turret in ipairs(plot.TroopTurrets) do
+							defenderShoot(turret, plot, root, humanoid, Config.TroopTurretRange, Config.TroopTurretDamage, 0.4)
+						end
+					end
+				end
+			end
+		end
+	end
+end)
+
+local function equippedWeapon(player)
+	local data = playerData[player]
+	if not data then
+		return "Rifle", 0
+	end
+	local id = data.Loadout[activeSlot[player] or 1]
+	if not id or id == "" or not data.Weapons[id] then
+		id = "Rifle"
+	end
+	return id, data.Weapons[id] or 0
+end
+
+-- A gun shot. Hits airships any time; in a raid it also hits defenders.
+R.FireRemote.OnServerEvent:Connect(function(player, origin, direction)
+	local plot = combatPlot[player]
+	local mode = player:GetAttribute("Combat")
+	if typeof(origin) ~= "Vector3" or typeof(direction) ~= "Vector3" or direction.Magnitude < 0.01 then
+		return
+	end
+	local weaponId, level = equippedWeapon(player)
+	local weapon = Config.Weapons[weaponId]
+	local clockNow = os.clock()
+	if clockNow - (lastShot[player] or 0) < weapon.FireRate * 0.8 then
+		return
+	end
+	lastShot[player] = clockNow
+
+	local character = player.Character
+	local head = character and character:FindFirstChild("Head")
+	local _, humanoid = aliveRoot(player)
+	if not head or not humanoid then
+		return
+	end
+	if (origin - head.Position).Magnitude > 12 then
+		origin = head.Position
+	end
+
+	local damage = Config.WeaponDamage(weaponId, level)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { character, worldFolder }
+	local anyHit, anyKill = false, false
+
+	for _ = 1, weapon.Pellets do
+		local unit = (direction.Unit + Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * weapon.Spread * 2).Unit
+		local result = workspace:Raycast(origin, unit * weapon.Range, params)
+		local hitPosition = result and result.Position or (origin + unit * weapon.Range)
+		tracer(origin + unit * 2 - Vector3.new(0, 0.4, 0), hitPosition, weaponId == "Launcher" and Color3.fromRGB(255, 120, 40) or nil)
+		if weapon.Splash and result then
+			smallBlast(hitPosition, weapon.Splash, Color3.fromRGB(255, 140, 50))
+			for _, ship in ipairs(airships) do
+				if not ship.Gone and (ship.Hull.Position - hitPosition).Magnitude <= weapon.Splash + 25 then
+					damageShip(ship, player, damage)
+					anyHit = true
+				end
+			end
+		end
+		if result then
+			local part = result.Instance
+			local ship = shipByPart[part]
+			if ship and not weapon.Splash then
+				damageShip(ship, player, damage)
+				anyHit = true
+				anyKill = anyKill or ship.Gone
+			elseif plot and mode then
+				local record = defenseByPart[part]
+				if record then
+					if mode == "Raid" and record.Plot == plot then
+						anyKill = damageDefense(record, damage * 1.25) or anyKill
+						anyHit = true
+					end
+				else
+					local model = part:FindFirstAncestorOfClass("Model")
+					local target = model and Players:GetPlayerFromCharacter(model)
+					if target and target ~= player and combatPlot[target] == plot and target:GetAttribute("Combat") ~= mode then
+						local targetHumanoid = model:FindFirstChildOfClass("Humanoid")
+						if targetHumanoid and targetHumanoid.Health > 0 then
+							targetHumanoid:TakeDamage(part.Name == "Head" and damage * 2 or damage)
+							anyHit = true
+							anyKill = anyKill or targetHumanoid.Health <= 0
+						end
+					end
+				end
+			end
+		end
+	end
+	if anyHit then
+		fire(R.HitMarker, player, anyKill)
+	end
+end)
+
+R.SlotRemote.OnServerEvent:Connect(function(player, slot)
+	if slot == 1 or slot == 2 then
+		activeSlot[player] = slot
+	end
+end)
+
+-- Buy / upgrade / equip personal weapons
+R.WeaponRemote.OnServerInvoke = function(player, action, id, slot)
+	local data = playerData[player]
+	local weapon = type(id) == "string" and Config.Weapons[id]
+	if not data or not weapon then
+		return false, "Unknown weapon."
+	end
+	if action == "Buy" then
+		if data.Weapons[id] then
+			return false, "You already own it."
+		end
+		if data.Cash < weapon.Cash then
+			return false, "Not enough cash."
+		end
+		data.Cash -= weapon.Cash
+		data.Weapons[id] = 0
+		if data.Loadout[2] == "" then
+			data.Loadout[2] = id
+		end
+	elseif action == "Upgrade" then
+		local level = data.Weapons[id]
+		if not level then
+			return false, "Buy it first."
+		end
+		if level >= Config.WeaponMaxLevel then
+			return false, "Already maxed out!"
+		end
+		local cost = Config.WeaponUpgradeCost(id, level)
+		if data.Cash < cost then
+			return false, "Not enough cash."
+		end
+		data.Cash -= cost
+		data.Weapons[id] = level + 1
+	elseif action == "Equip" then
+		if not data.Weapons[id] then
+			return false, "Buy it first."
+		end
+		if slot ~= 1 and slot ~= 2 then
+			return false, "Pick slot 1 or 2."
+		end
+		local other = slot == 1 and 2 or 1
+		if data.Loadout[other] == id then
+			data.Loadout[other] = data.Loadout[slot]
+		end
+		data.Loadout[slot] = id
+	else
+		return false, "Unknown action."
+	end
+	refresh(player)
+	return true
+end
+
+-- Ride a nuke to your target's island and land straight into a raid.
+local function rideNuke(player)
+	local data = playerData[player]
+	local plot = playerPlot[player]
+	if not data or not plot then
+		return false, "Still loading..."
+	end
+	local victim, targetPlot = targetPlotFor(player)
+	if not victim then
+		return false, "Pick a player as your TARGET first, then ride a nuke to their island."
+	end
+	local ok, why = canRaid(player, victim)
+	if not ok then
+		return false, why
+	end
+	if not isWorking(plot, "Launch") then
+		return false, "Launch Control is wrecked! Repair it first."
+	end
+	if now() < plot.NextLaunch then
+		return false, "Silo is reloading!"
+	end
+	plot.NextLaunch = now() + Config.Cooldown(data)
+	riding[player] = true
+	local root = aliveRoot(player)
+	root.Anchored = true
+	fire(R.Notify, victim, "⚠ " .. displayName(player) .. " is RIDING A NUKE to your island!")
+	local payout = math.floor(payoutFor(player) * 1.25)
+	task.spawn(function()
+		local hit, landing = fireNuke(player, plot.Pads[1].Top + Vector3.new(0, 4, 0), targetPlot, payout, false, true)
+		riding[player] = nil
+		local landedRoot = aliveRoot(player)
+		if landedRoot then
+			landedRoot.Anchored = false
+		end
+		if not player.Parent then
+			return
+		end
+		local stillOk, reason = canRaid(player, victim)
+		if hit and landing and stillOk then
+			beginRaid(player, victim, landing)
+		else
+			if player.Character and playerPlot[player] then
+				player.Character:PivotTo(playerPlot[player].SpawnCFrame)
+			end
+			fire(R.Notify, player, "Raid called off: " .. tostring(reason or "the nuke didn't make it"))
+		end
+	end)
+	pushState(player)
+	return true
+end
+
+local function buySkill(player, id, currency)
+	local data = playerData[player]
+	local plot = playerPlot[player]
+	if not data or not plot then
+		return false, "Still loading..."
+	end
+	local skill = type(id) == "string" and Config.Skills[id]
+	if not skill then
+		return false, "Unknown skill."
+	end
+	local level = data.Skills[id]
+	if level >= skill.Max then
+		return false, "Already maxed out!"
+	end
+	if not Config.SkillUnlocked(data, id) then
+		return false, "Locked! Upgrade the skills above it first."
+	end
+	if id == "Salvo" and level + 2 > Config.MaxNukeStations(data.Rank) then
+		return false, string.format("Reach Rank %d to build another nuke station.", (level + 1) * 5)
+	end
+	local cost = Config.SkillCost(id, level)
+	if data.Uranium < cost then
+		return false, "Not enough uranium. Mine more, or shoot down enemy airships!"
+	end
+	data.Uranium -= cost
+	data.Skills[id] = level + 1
+	if id == "Salvo" then
+		rebuildLaunch(plot, data)
+	end
+	fire(R.Notify, player, skill.Name .. " upgraded to Lv " .. data.Skills[id] .. "!")
+	refresh(player)
+	return true
+end
+
+local function onDepotPrompt(plot, id, who)
+	if who ~= plot.Owner then
+		fire(R.Notify, who, "That's not your Weapons Depot.")
+		return
+	end
+	local data = playerData[who]
+	if not data then
+		return
+	end
+	if not isWorking(plot, "Depot") then
+		fire(R.Notify, who, "Your Weapons Depot is wrecked! Repair it first.")
+		return
+	end
+	if (data.Specials[id] or 0) <= 0 then
+		local product = Config.Products[id]
+		if product and product.Id ~= 0 then
+			MarketplaceService:PromptProductPurchase(who, product.Id)
+		else
+			fire(R.Notify, who, "You have no " .. Config.Specials[id].Name .. ". Get them in SHOP > ARSENAL.")
+		end
+		return
+	end
+	if id == "Hannibal" then
+		local ok, message = useSpecial(who, id, nil)
+		if not ok and message then
+			fire(R.Notify, who, message)
+		end
+	else
+		fire(R.OpenPickerRemote, who, id)
+	end
+end
+
+-- Robux upgrades: remember what the player clicked, prompt the right-priced
+-- product, and apply +1 level when the receipt comes in.
+local pendingRobux = {} -- [player] = { Kind, Id }
+
+local function robuxUpgradeAllowed(player, kind, id)
+	local data = playerData[player]
+	if not data then
+		return false, "Still loading..."
+	end
+	if kind == "Skill" then
+		local skill = type(id) == "string" and Config.Skills[id]
+		if not skill then
+			return false, "Unknown skill."
+		end
+		local level = data.Skills[id]
+		if level >= skill.Max then
+			return false, "Already maxed out!"
+		end
+		if not Config.SkillUnlocked(data, id) then
+			return false, "Locked! Upgrade the skills above it first."
+		end
+		if id == "Salvo" and level + 2 > Config.MaxNukeStations(data.Rank) then
+			return false, string.format("Reach Rank %d to build another nuke station.", (level + 1) * 5)
+		end
+		return true, level
+	end
+	local info = type(id) == "string" and Config.Upgrades[id]
+	if not info then
+		return false, "Unknown upgrade."
+	end
+	local level = data.Upgrades[id]
+	if level >= info.Max then
+		return false, "Already maxed out!"
+	end
+	if id == "AATurrets" and level >= Config.MaxAATurrets(data.Rank) then
+		return false, string.format("Reach Rank %d to unlock another anti-air turret.", level * 3)
+	end
+	return true, level
+end
+
+promptRobuxUpgrade = function(player, kind, id)
+	local ok, levelOrMessage = robuxUpgradeAllowed(player, kind, id)
+	if not ok then
+		return false, levelOrMessage
+	end
+	local _, tier = Config.RobuxUpgradePrice(kind, id, levelOrMessage)
+	local product = Config.Products["Upgrade" .. tier]
+	if product.Id == 0 then
+		return false, "Robux upgrades aren't set up yet. Add the Upgrade product IDs in Config."
+	end
+	pendingRobux[player] = { Kind = kind, Id = id }
+	MarketplaceService:PromptProductPurchase(player, product.Id)
+	return true
+end
+
+local function applyRobuxUpgrade(player)
+	local pending = pendingRobux[player]
+	pendingRobux[player] = nil
+	local data = playerData[player]
+	local plot = playerPlot[player]
+	if not pending or not data or not plot then
+		return false
+	end
+	local ok = robuxUpgradeAllowed(player, pending.Kind, pending.Id)
+	if not ok then
+		return false
+	end
+	if pending.Kind == "Skill" then
+		data.Skills[pending.Id] += 1
+		if pending.Id == "Salvo" then
+			rebuildLaunch(plot, data)
+		end
+		fire(R.Notify, player, Config.Skills[pending.Id].Name .. " upgraded to Lv " .. data.Skills[pending.Id] .. "!")
+	else
+		-- reuse the normal upgrade path for rebuilding, at no cash cost
+		local id = pending.Id
+		local cost = Config.UpgradeCost(id, data.Upgrades[id])
+		data.Cash += cost
+		buyUpgrade(player, id, "Cash")
+	end
+	refresh(player)
+	return true
+end
+
+---------------------------------------------------------------------------
+-- Spin wheel and skins
+---------------------------------------------------------------------------
+local function prizeInfo(prize, player)
+	local data = playerData[player]
+	if prize.Kind == "Cash" then
+		local amount = payoutFor(player) * prize.Payouts
+		return "$" .. Config.Format(amount) .. " Cash", prize.Rarity, amount
+	elseif prize.Kind == "Uranium" then
+		local amount = prize.Amount * (1 + data.Upgrades.CountrySize)
+		return Config.Format(amount) .. " Uranium", prize.Rarity, amount
+	elseif prize.Kind == "RocketSkin" then
+		local skin = Config.RocketSkins[prize.Id]
+		return skin.Name .. " Rocket", skin.Rarity
+	elseif prize.Kind == "CountrySkin" then
+		local skin = Config.CountrySkins[prize.Id]
+		return skin.Name .. " Country", skin.Rarity
+	elseif prize.Kind == "Special" then
+		return Config.Specials[prize.Id].Name, prize.Rarity
+	end
+	return "?", "Common"
+end
+
+local function rollPrize()
+	local total = 0
+	for _, prize in ipairs(Config.WheelPrizes) do
+		total += prize.Weight
+	end
+	local roll = math.random() * total
+	for index, prize in ipairs(Config.WheelPrizes) do
+		roll -= prize.Weight
+		if roll <= 0 then
+			return index, prize
+		end
+	end
+	return #Config.WheelPrizes, Config.WheelPrizes[#Config.WheelPrizes]
+end
+
+local function spin(player)
+	local data = playerData[player]
+	local plot = playerPlot[player]
+	if not data or not plot then
+		return nil, "Still loading..."
+	end
+	local free = os.time() >= data.LastFreeSpin + Config.FreeSpinInterval
+	if free then
+		data.LastFreeSpin = os.time()
+	elseif data.Spins > 0 then
+		data.Spins -= 1
+	else
+		return nil, "No spins left. Your next free spin is coming, or buy more!"
+	end
+
+	local index, prize = rollPrize()
+	local name, rarity, amount = prizeInfo(prize, player)
+	local duplicate = false
+	if prize.Kind == "Cash" then
+		data.Cash += amount
+	elseif prize.Kind == "Uranium" then
+		data.Uranium += amount
+	elseif prize.Kind == "RocketSkin" then
+		if data.RocketSkins[prize.Id] then
+			duplicate = true
+			data.Cash += payoutFor(player) * Config.DuplicatePayouts[rarity]
+		else
+			data.RocketSkins[prize.Id] = true
+		end
+	elseif prize.Kind == "CountrySkin" then
+		if data.CountrySkins[prize.Id] then
+			duplicate = true
+			data.Cash += payoutFor(player) * Config.DuplicatePayouts[rarity]
+		else
+			data.CountrySkins[prize.Id] = true
+		end
+	elseif prize.Kind == "Special" then
+		data.Specials[prize.Id] += 1
+	end
+	refresh(player)
+	return {
+		Index = index,
+		Name = name,
+		Rarity = rarity,
+		Duplicate = duplicate,
+		DuplicateCash = duplicate and payoutFor(player) * Config.DuplicatePayouts[rarity] or 0,
+	}
+end
+
+local function equipSkin(player, kind, id)
+	local data = playerData[player]
+	local plot = playerPlot[player]
+	if not data or not plot or type(id) ~= "string" then
+		return false, "Still loading..."
+	end
+	if kind == "Rocket" and data.RocketSkins[id] and Config.RocketSkins[id] then
+		data.EquippedRocket = id
+		rebuildLaunch(plot, data)
+	elseif kind == "Country" and data.CountrySkins[id] and Config.CountrySkins[id] then
+		data.EquippedCountry = id
+		buildCountry(plot, data)
+	else
+		return false, "You don't own that skin yet."
+	end
+	refresh(player)
+	return true
+end
+
+local function buySkin(player, kind, id)
+	local data = playerData[player]
+	if not data or type(id) ~= "string" then
+		return false, "Still loading..."
+	end
+	local skin = kind == "Rocket" and Config.RocketSkins[id] or (kind == "Country" and Config.CountrySkins[id]) or nil
+	local owned = kind == "Rocket" and data.RocketSkins or data.CountrySkins
+	if not skin then
+		return false, "Unknown skin."
+	end
+	if owned[id] then
+		return false, "You already own it."
+	end
+	if not skin.CashPrice then
+		return false, "This skin only drops from the wheel!"
+	end
+	if data.Cash < skin.CashPrice then
+		return false, "Not enough cash."
+	end
+	data.Cash -= skin.CashPrice
+	owned[id] = true
+	refresh(player)
+	return true
+end
+
+---------------------------------------------------------------------------
+-- Upgrades and rebirth
+---------------------------------------------------------------------------
+buyUpgrade = function(player, id, currency)
+	local data = playerData[player]
+	local plot = playerPlot[player]
+	if not data or not plot then
+		return false, "Still loading..."
+	end
+	if type(id) ~= "string" or not Config.Upgrades[id] then
+		return false, "Unknown upgrade."
+	end
+	local level = data.Upgrades[id]
+	if level >= Config.Upgrades[id].Max then
+		return false, "Already maxed out!"
+	end
+	if id == "AATurrets" and level >= Config.MaxAATurrets(data.Rank) then
+		return false, string.format("Reach Rank %d to unlock another anti-air turret.", level * 3)
+	end
+	local cost = Config.UpgradeCost(id, level)
+	if data.Cash < cost then
+		return false, "Not enough cash."
+	end
+	data.Cash -= cost
+	data.Upgrades[id] = level + 1
+	addXP(player, Config.XP.Upgrade)
+	progressQuest(player, "Upgrades")
+	if id == "Reactor" then
+		progressQuest(player, "ReactorUpgrade")
+	end
+
+	if id == "Drills" then
+		rebuildMine(plot, data)
+	elseif id == "Reactor" then
+		rebuildReactor(plot, data)
+	elseif id == "AATurrets" then
+		rebuildAirDefense(plot, data)
+	elseif id == "Soldiers" or id == "TroopTurrets" then
+		if not plot.Raider then
+			rebuildBarracks(plot, data)
+		end
+	elseif id == "Boat" then
+		rebuildDock(plot, data)
+	elseif id == "CountrySize" then
+		buildCountry(plot, data)
+		fire(R.Notify, player, "Your country grew into " .. Config.Country(data).Name .. "!")
+	end
+	fire(R.Notify, player, Config.Upgrades[id].Name .. " upgraded to Lv " .. data.Upgrades[id] .. "!")
+	refresh(player)
+	return true
+end
+
+local function rebirth(player)
+	local data = playerData[player]
+	local plot = playerPlot[player]
+	if not data or not plot then
+		return false, "Still loading..."
+	end
+	local cost = Config.RebirthCost(data.Rebirths)
+	if data.Cash < cost then
+		return false, "You need $" .. Config.Format(cost) .. " to rebirth."
+	end
+	for id in pairs(data.Upgrades) do
+		data.Upgrades[id] = 0
+	end
+	local keepAuto = data.Skills.AutoLaunch
+	for id in pairs(data.Skills) do
+		data.Skills[id] = 0
+	end
+	data.Skills.AutoLaunch = keepAuto
+	data.Cash = Config.StartCash
+	data.Uranium = Config.StartUranium
+	data.BankStored = 0
+	data.Rebirths += 1
+	rebuildAll(plot, data)
+	refresh(player)
+	return true
+end
+
+---------------------------------------------------------------------------
+-- Saving
+---------------------------------------------------------------------------
+local function keyFor(player)
+	return "player_" .. player.UserId
+end
+
+local function mergeCounts(into, from, maxFor)
+	if type(from) ~= "table" then
+		return
+	end
+	for id in pairs(into) do
+		local value = from[id]
+		if type(value) == "number" then
+			into[id] = math.clamp(math.floor(value), 0, maxFor and maxFor(id) or math.huge)
+		end
+	end
+end
+
+local function mergeFlags(into, from, valid)
+	if type(from) ~= "table" then
+		return
+	end
+	for id, value in pairs(from) do
+		if value == true and (valid == nil or valid[id]) then
+			into[id] = true
+		end
+	end
+end
+
+local function loadData(player)
+	local data = Config.DefaultData()
+	if not store then
+		return data, false
+	end
+	local ok, saved
+	for attempt = 1, 6 do
+		ok, saved = pcall(function()
+			return store:GetAsync(keyFor(player))
+		end)
+		if not ok then
+			task.wait(2)
+		else
+			-- another server still holds this save (player just hopped servers): wait for it to finish saving
+			local session = type(saved) == "table" and saved.Session
+			local locked = type(session) == "table" and session.Job ~= game.JobId
+				and os.time() - (tonumber(session.Time) or 0) < Config.SessionLockSeconds
+			if not locked or attempt == 6 then
+				break
+			end
+			task.wait(5)
+		end
+		if not player.Parent then
+			return data, false
+		end
+	end
+	if not ok then
+		warn("[NukeACountry] Couldn't load " .. player.Name .. "'s data, saving is off this session: " .. tostring(saved))
+		return data, false
+	end
+	if type(saved) == "table" then
+		for key, value in pairs(saved) do
+			if type(data[key]) ~= "table" and data[key] ~= nil and type(value) == type(data[key]) then
+				data[key] = value
+			end
+		end
+		mergeCounts(data.Upgrades, saved.Upgrades, function(id)
+			return Config.Upgrades[id].Max
+		end)
+		mergeCounts(data.Specials, saved.Specials)
+		mergeCounts(data.Skills, saved.Skills, function(id)
+			return Config.Skills[id].Max
+		end)
+		mergeFlags(data.Codes, saved.Codes)
+		mergeFlags(data.RocketSkins, saved.RocketSkins, Config.RocketSkins)
+		if type(saved.Weapons) == "table" then
+			for id, level in pairs(saved.Weapons) do
+				if Config.Weapons[id] and type(level) == "number" then
+					data.Weapons[id] = math.clamp(math.floor(level), 0, Config.WeaponMaxLevel)
+				end
+			end
+		end
+		if type(saved.Loadout) == "table" then
+			for slot = 1, 2 do
+				local id = saved.Loadout[slot]
+				if type(id) == "string" and (id == "" or data.Weapons[id]) then
+					data.Loadout[slot] = id
+				end
+			end
+		end
+		mergeFlags(data.CountrySkins, saved.CountrySkins, Config.CountrySkins)
+		if saved.Tutorial == nil then
+			data.Tutorial = 99 -- players from before the tutorial existed skip it
+		end
+		if type(saved.Daily) == "table" then
+			data.Daily.Streak = tonumber(saved.Daily.Streak) or 0
+			data.Daily.LastClaim = tonumber(saved.Daily.LastClaim) or 0
+		end
+		if type(saved.Quests) == "table" and type(saved.Quests.List) == "table" then
+			local list = {}
+			for _, quest in ipairs(saved.Quests.List) do
+				if type(quest) == "table" and Config.Quests[quest.Id] and Config.QuestRewardPayouts[quest.Tier] then
+					table.insert(list, {
+						Id = quest.Id,
+						Tier = quest.Tier,
+						Goal = Config.Quests[quest.Id].Goals[quest.Tier],
+						Progress = tonumber(quest.Progress) or 0,
+						Claimed = quest.Claimed == true,
+					})
+				end
+			end
+			data.Quests = { Day = tonumber(saved.Quests.Day) or 0, List = list }
+		end
+		if type(saved.Buildings) == "table" then
+			for id, state in pairs(saved.Buildings) do
+				if type(id) == "string" and type(state) == "table" and type(state.HP) == "number" then
+					data.Buildings[id] = {
+						HP = math.clamp(state.HP, 0, Config.BuildingHP),
+						Wrecked = state.Wrecked == true,
+					}
+				end
+			end
+		end
+		if not data.RocketSkins[data.EquippedRocket] then
+			data.EquippedRocket = "Classic"
+		end
+		if not data.CountrySkins[data.EquippedCountry] then
+			data.EquippedCountry = "Grassland"
+		end
+	end
+	return data, true
+end
+
+local function snapshotBuildings(player)
+	local data, plot = playerData[player], playerPlot[player]
+	if not data or not plot then
+		return
+	end
+	local buildings = {}
+	for id, building in pairs(plot.B) do
+		if building.Wrecked or building.HP < Config.BuildingHP then
+			buildings[id] = { HP = math.floor(building.HP), Wrecked = building.Wrecked == true }
+		end
+	end
+	data.Buildings = buildings
+end
+
+-- leaving = true releases the server lock so the next server can load straight away
+local function saveData(player, leaving)
+	local data = playerData[player]
+	if not data or not store or noSave[player] then
+		return
+	end
+	snapshotBuildings(player)
+	data.LastOnline = os.time()
+	data.Session = (not leaving) and { Job = game.JobId, Time = os.time() } or nil
+	for attempt = 1, 3 do
+		local ok, err = pcall(function()
+			store:UpdateAsync(keyFor(player), function(old)
+				-- never let a stale server overwrite a save another server owns
+				local session = type(old) == "table" and old.Session
+				if type(session) == "table" and session.Job ~= game.JobId
+					and os.time() - (tonumber(session.Time) or 0) < Config.SessionLockSeconds then
+					return nil
+				end
+				return data
+			end, { player.UserId })
+		end)
+		if ok then
+			return
+		end
+		warn(string.format("[NukeACountry] Save attempt %d failed for %s: %s", attempt, player.Name, tostring(err)))
+		task.wait(1)
+	end
+end
+
+local function applyOfflineEarnings(data)
+	if data.LastOnline <= 0 then
+		return nil
+	end
+	local away = math.clamp(os.time() - data.LastOnline, 0, Config.OfflineCapHours * 3600)
+	if away < 60 then
+		return nil
+	end
+	local bankBefore = data.BankStored
+	data.BankStored = math.min(Config.BankCapacity(data), data.BankStored + Config.ReactorPerSecond(data) * away * Config.OfflineRate)
+	local bankGain = data.BankStored - bankBefore
+	local ups = Config.UraniumPerSecond(data)
+	if data.Skills.AutoLaunch >= 1 then
+		local launches = Config.SiloCount(data) / Config.Cooldown(data)
+		local cash = math.floor(launches * Config.Payout(data) * away * Config.OfflineRate)
+		data.Cash += cash
+		return string.format("Welcome back! You earned $%s, and your Bank filled up by $%s (%s away).", Config.Format(cash), Config.Format(bankGain), formatTime(away))
+	end
+	local uranium = math.floor(ups * away * Config.OfflineRate)
+	data.Uranium += uranium
+	return string.format("Welcome back! Drills mined %s uranium and your Bank filled up by $%s (%s away).", Config.Format(uranium), Config.Format(bankGain), formatTime(away))
+end
+
+---------------------------------------------------------------------------
+-- Players joining / leaving
+---------------------------------------------------------------------------
+local function claimPlot(player)
+	for i = 1, Config.MaxPlots do
+		if not plotOwners[i] then
+			plotOwners[i] = player
+			return i
+		end
+	end
+	return nil
+end
+
+local function makeLeaderstats(player)
+	local stats = make("Folder", { Name = "leaderstats" }, player)
+	make("StringValue", { Name = "Cash", Value = "$0" }, stats)
+	make("IntValue", { Name = "Rank", Value = 1 }, stats)
+	make("IntValue", { Name = "Nukes", Value = 0 }, stats)
+	make("IntValue", { Name = "Rebirths", Value = 0 }, stats)
+	make("StringValue", { Name = "Clan", Value = "-" }, stats)
+	setPlayerStats(player)
+end
+
+local function onCharacterAdded(player, character)
+	local plot = playerPlot[player]
+	if not plot then
+		return
+	end
+	local root = character:WaitForChild("HumanoidRootPart", 10)
+	if root then
+		task.wait()
+		character:PivotTo(plot.SpawnCFrame)
+	end
+	local humanoid = character:WaitForChild("Humanoid", 10)
+	if humanoid then
+		humanoid.Died:Connect(function()
+			local fighting = combatPlot[player]
+			if fighting and fighting.Raider == player then
+				endRaid(fighting, "You were taken out! You kept $" .. Config.Format(fighting.PlunderTotal or 0) .. ".", "Your defenses stopped " .. displayName(player) .. "!")
+			end
+			task.wait(3)
+			if player.Parent then
+				player:LoadCharacter()
+			end
+		end)
+	end
+end
+
+local function onPlayerAdded(player)
+	local index = claimPlot(player)
+	if not index then
+		player:Kick("This server is full. Try another one!")
+		return
+	end
+	local data, loaded = loadData(player)
+	if not player.Parent then
+		plotOwners[index] = nil
+		return
+	end
+	if not loaded then
+		noSave[player] = true
+	end
+
+	pendingMessage[player] = applyOfflineEarnings(data)
+	playerData[player] = data
+	local plot = buildPlot(player, index, data)
+	playerPlot[player] = plot
+	-- bring back damage / wrecks from last time
+	for id, state in pairs(data.Buildings) do
+		local building = plot.B[id]
+		if building then
+			if state.Wrecked then
+				building.HP = 0
+				building.Wrecked = true
+				building.RepairPrompt.Enabled = true
+				wreckVisual(building)
+			else
+				building.HP = math.max(1, state.HP)
+			end
+			updateBuildingLabel(plot, building)
+		end
+	end
+
+	plot.LaunchPrompt.Triggered:Connect(function(who)
+		if who == player then
+			local ok, message = launch(player)
+			if not ok and message then
+				fire(R.Notify, player, message)
+			end
+		end
+	end)
+	for id, prompt in pairs(plot.PlunderPrompts) do
+		prompt.Triggered:Connect(function(who)
+			onPlunder(plot, id, who)
+		end)
+	end
+	for id, prompt in pairs(plot.DepotPrompts) do
+		prompt.Triggered:Connect(function(who)
+			onDepotPrompt(plot, id, who)
+		end)
+	end
+	plot.SkillPrompt.Triggered:Connect(function(who)
+		if who == player then
+			fire(R.OpenPickerRemote, player, "Skills")
+		end
+	end)
+
+	makeLeaderstats(player)
+	if Config.StudioDemoBots and RunService:IsStudio() then
+		player.CameraMaxZoomDistance = 3000 -- scroll out to see every island
+	end
+	refreshAll()
+	player.CharacterAdded:Connect(function(character)
+		onCharacterAdded(player, character)
+	end)
+	player:LoadCharacter()
+end
+
+Players.PlayerAdded:Connect(onPlayerAdded)
+for _, player in ipairs(Players:GetPlayers()) do
+	task.spawn(onPlayerAdded, player)
+end
+
+Players.PlayerRemoving:Connect(function(player)
+	local fighting = combatPlot[player]
+	if fighting and fighting.Raider == player then
+		endRaid(fighting, nil, displayName(player) .. " left in the middle of their raid.")
+	end
+	local ownPlot = playerPlot[player]
+	if ownPlot and ownPlot.Raider then
+		endRaid(ownPlot, "The base owner left. Raid over.", nil)
+	end
+	for victim, attacker in pairs(lastAttacker) do
+		if attacker == player or victim == player then
+			lastAttacker[victim] = nil
+		end
+	end
+	combatPlot[player] = nil
+	lastShot[player] = nil
+	raidReadyAt[player] = nil
+	pendingInvites[player] = nil
+	riding[player] = nil
+	pendingRobux[player] = nil
+	activeSlot[player] = nil
+	forfeitWar(player)
+	saveData(player, true)
+	if ownPlot then
+		clearDefenseParts(ownPlot)
+		ownPlot.Folder:Destroy()
+		plotOwners[ownPlot.Index] = nil
+	end
+	playerData[player] = nil
+	playerPlot[player] = nil
+	pendingMessage[player] = nil
+	noSave[player] = nil
+	refreshAll()
+end)
+
+game:BindToClose(function()
+	local running = 0
+	for player in pairs(playerData) do
+		running += 1
+		task.spawn(function()
+			saveData(player, true)
+			running -= 1
+		end)
+	end
+	local started = os.clock()
+	while running > 0 and os.clock() - started < 25 do
+		task.wait(0.1)
+	end
+end)
+
+---------------------------------------------------------------------------
+-- Robux purchases (Developer Products)
+---------------------------------------------------------------------------
+local productKeyById = {}
+for key, product in pairs(Config.Products) do
+	if product.Id ~= 0 then
+		productKeyById[product.Id] = key
+	end
+end
+
+MarketplaceService.ProcessReceipt = function(receipt)
+	local player = getPlayerById(receipt.PlayerId)
+	local key = productKeyById[receipt.ProductId]
+	local data = player and playerData[player]
+	if not key or not data then
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+	local product = Config.Products[key]
+	if key == "UraniumCrate" then
+		data.Uranium += 1000
+	end
+	if product.Grant then
+		for id, amount in pairs(product.Grant) do
+			data.Specials[id] = (data.Specials[id] or 0) + amount
+		end
+	end
+	if product.CashPayouts then
+		data.Cash += payoutFor(player) * product.CashPayouts
+	end
+	if product.Spins then
+		data.Spins += product.Spins
+	end
+	if product.UpgradeTier then
+		if not applyRobuxUpgrade(player) then
+			-- nothing valid to upgrade any more: refund as gems so nobody loses out
+			local refund = payoutFor(player) * math.max(5, math.floor(product.Price / 5))
+			data.Cash += refund
+			fire(R.Notify, player, "That upgrade wasn't available any more, so you got $" .. Config.Format(refund) .. " instead.")
+		end
+	end
+	if product.Revenge then
+		data.Specials.Barrage += 1
+		local attacker = lastAttacker[player]
+		if attacker and attacker.Parent then
+			local plot = playerPlot[player]
+			if plot then
+				plot.SpecialReadyAt = 0
+			end
+			local ok = useSpecial(player, "Barrage", attacker.UserId)
+			if not ok then
+				fire(R.Notify, player, "Couldn't hit them right now, so the Barrage was saved for later.")
+			end
+		end
+	end
+	fire(R.Notify, player, "Thanks for buying " .. product.Name .. "!")
+	refresh(player)
+	task.spawn(saveData, player)
+	return Enum.ProductPurchaseDecision.PurchaseGranted
+end
+
+---------------------------------------------------------------------------
+-- Remote handlers (never trust the client: re-check everything here)
+---------------------------------------------------------------------------
+R.LaunchAtRemote.OnServerInvoke = function(player, kind, id)
+	local target
+	if kind == "Player" and type(id) == "number" then
+		target = { Kind = "Player", UserId = id }
+	elseif kind == "Ship" and type(id) == "number" then
+		target = { Kind = "Ship", Id = id }
+	else
+		target = { Kind = "Practice" }
+	end
+	return launch(player, target)
+end
+
+R.LaunchRemote.OnServerEvent:Connect(function(player)
+	local ok, message = launch(player)
+	if not ok and message then
+		fire(R.Notify, player, message)
+	end
+end)
+
+R.SetTargetRemote.OnServerInvoke = function(player, userId)
+	local plot = playerPlot[player]
+	if not plot then
+		return false, "Still loading..."
+	end
+	if userId == 0 or userId == nil then
+		plot.TargetUserId = 0
+		refresh(player)
+		return true
+	end
+	if type(userId) ~= "number" then
+		return false, "Pick a player."
+	end
+	local target = getPlayerById(userId)
+	if not target or not playerPlot[target] or target == player then
+		return false, "That player isn't here."
+	end
+	if isAlly(player, target) then
+		return false, "You can't target your own clan."
+	end
+	plot.TargetUserId = userId
+	refresh(player)
+	return true
+end
+
+R.ShootDownRemote.OnServerInvoke = function(player, id)
+	local control = type(id) == "number" and missiles[id]
+	if not control or control.Victim ~= player or control.Intercepted then
+		return false
+	end
+	if control.Progress > Config.ShootDownWindow then
+		return false, "Too late!"
+	end
+	control.Intercepted = true
+	fire(R.Notify, player, "Nuke SHOT DOWN!")
+	warScore(player, control.Attacker, Config.War.Score.ShootDown)
+	return true
+end
+
+R.BuyRemote.OnServerInvoke = function(player, id, currency)
+	return buyUpgrade(player, id, "Cash")
+end
+
+R.UseSpecialRemote.OnServerInvoke = function(player, id, targetUserId)
+	return useSpecial(player, id, targetUserId)
+end
+
+R.GroundRaidRemote.OnServerInvoke = function(player, userId)
+	local victim = type(userId) == "number" and getPlayerById(userId) or nil
+	return startBoatRaid(player, victim)
+end
+
+R.ReturnHomeRemote.OnServerInvoke = function(player)
+	local plot = combatPlot[player]
+	if not plot or plot.Raider ~= player then
+		return false
+	end
+	endRaid(plot, "Back home with $" .. Config.Format(plot.PlunderTotal or 0) .. "!", displayName(player) .. " retreated.")
+	return true
+end
+
+R.BuySkillRemote.OnServerInvoke = function(player, id, currency)
+	return buySkill(player, id, "Uranium")
+end
+
+R.RobuxUpgradeRemote.OnServerInvoke = function(player, kind, id)
+	return promptRobuxUpgrade(player, kind == "Skill" and "Skill" or "Upgrade", id)
+end
+
+R.RideRemote.OnServerInvoke = function(player)
+	return rideNuke(player)
+end
+
+R.SpinRemote.OnServerInvoke = function(player)
+	return spin(player)
+end
+
+R.EquipSkinRemote.OnServerInvoke = function(player, kind, id)
+	return equipSkin(player, kind, id)
+end
+
+R.BuySkinRemote.OnServerInvoke = function(player, kind, id)
+	return buySkin(player, kind, id)
+end
+
+R.LockRemote.OnServerInvoke = function(player)
+	local plot = playerPlot[player]
+	if not plot then
+		return false, "Still loading..."
+	end
+	local t = now()
+	if t < plot.LockReadyAt then
+		return false, string.format("Base Lock recharging (%ds).", math.ceil(plot.LockReadyAt - t))
+	end
+	plot.ShieldUntil = math.max(plot.ShieldUntil, t + Config.LockDuration)
+	plot.LockReadyAt = t + Config.LockCooldown
+	refreshAll()
+	return true
+end
+
+R.RedeemRemote.OnServerInvoke = function(player, code)
+	local data = playerData[player]
+	if not data then
+		return false, "Still loading..."
+	end
+	if type(code) ~= "string" then
+		return false, "Type a code first."
+	end
+	code = string.upper((code:gsub("%s", "")))
+	local reward = Config.Codes[code]
+	if not reward then
+		return false, "That code doesn't exist."
+	end
+	if data.Codes[code] then
+		return false, "You already used that code."
+	end
+	data.Codes[code] = true
+	data.Cash += reward.Cash or 0
+	data.Uranium += reward.Uranium or 0
+	data.Spins += reward.Spins or 0
+	if reward.Specials then
+		for id, amount in pairs(reward.Specials) do
+			data.Specials[id] = (data.Specials[id] or 0) + amount
+		end
+	end
+	refresh(player)
+	return true
+end
+
+R.RebirthRemote.OnServerInvoke = function(player)
+	return rebirth(player)
+end
+
+R.ClanCreateRemote.OnServerInvoke = function(player, name)
+	local data = playerData[player]
+	if not data then
+		return false, "Still loading..."
+	end
+	if data.Clan ~= "" then
+		return false, "Leave your clan first."
+	end
+	if type(name) ~= "string" then
+		return false, "Type a clan name."
+	end
+	name = (name:gsub("^%s+", ""))
+	name = (name:gsub("%s+$", ""))
+	if #name < 3 or #name > 16 or not name:match("^[%w ]+$") then
+		return false, "Clan names need 3-16 letters, numbers or spaces."
+	end
+	if data.Cash < Config.ClanCost then
+		return false, "Creating a clan costs $" .. Config.Format(Config.ClanCost) .. "."
+	end
+	local ok, filtered = pcall(function()
+		return TextService:FilterStringAsync(name, player.UserId):GetNonChatStringForBroadcastAsync()
+	end)
+	if not ok then
+		return false, "Couldn't check that name. Try again."
+	end
+	if filtered ~= name then
+		return false, "That clan name isn't allowed."
+	end
+	data.Cash -= Config.ClanCost
+	data.Clan = name
+	refreshAll()
+	return true
+end
+
+R.ClanInviteRemote.OnServerInvoke = function(player, userId)
+	local data = playerData[player]
+	if not data or data.Clan == "" then
+		return false, "Create or join a clan first."
+	end
+	local target = type(userId) == "number" and getPlayerById(userId) or nil
+	if not target or target == player or not playerData[target] then
+		return false, "That player isn't here."
+	end
+	if playerData[target].Clan == data.Clan then
+		return false, "They're already in your clan."
+	end
+	pendingInvites[target] = pendingInvites[target] or {}
+	pendingInvites[target][data.Clan] = player.DisplayName
+	fire(R.Notify, target, player.DisplayName .. " invited you to clan [" .. data.Clan .. "]! Accept in SHOP > CLAN.")
+	pushState(target)
+	return true
+end
+
+R.ClanAcceptRemote.OnServerInvoke = function(player, clanName)
+	local data = playerData[player]
+	if not data then
+		return false, "Still loading..."
+	end
+	local invites = pendingInvites[player]
+	if type(clanName) ~= "string" or not invites or not invites[clanName] then
+		return false, "That invite has expired."
+	end
+	data.Clan = clanName
+	pendingInvites[player] = nil
+	refreshAll()
+	return true
+end
+
+R.ClanLeaveRemote.OnServerInvoke = function(player)
+	local data = playerData[player]
+	if not data or data.Clan == "" then
+		return false, "You're not in a clan."
+	end
+	data.Clan = ""
+	refreshAll()
+	return true
+end
+
+R.HelloRemote.OnServerInvoke = function(player)
+	local started = os.clock()
+	while not (playerData[player] and playerPlot[player]) and os.clock() - started < 30 do
+		task.wait(0.2)
+	end
+	if not (playerData[player] and playerPlot[player]) then
+		return nil, nil
+	end
+	local message = pendingMessage[player]
+	pendingMessage[player] = nil
+	return buildState(player), message
+end
+
+---------------------------------------------------------------------------
+-- Progression: daily rewards, daily quests, tutorial, war mode, leaderboards
+---------------------------------------------------------------------------
+do
+R.ProgressRemote = newRemote("RemoteFunction", "Progress")
+R.WarRemote = newRemote("RemoteFunction", "War")
+R.WarInviteRemote = newRemote("RemoteEvent", "WarInvite")
+
+local wars = {} -- [player] = war table shared by both sides
+local warInvites = {} -- [target] = { From = player, Expires = os.clock() }
+local warCooldown = {} -- [player] = os.clock() when they can declare again
+
+local function isBot(player)
+	return typeof(player) ~= "Instance"
+end
+
+local function questDay()
+	local d = os.date("!*t")
+	return d.year * 1000 + d.yday
+end
+
+local function rollQuests(data)
+	local day = questDay()
+	if data.Quests.Day == day then
+		return
+	end
+	local pool = table.clone(Config.QuestOrder)
+	local rng = Random.new()
+	local list = {}
+	for _ = 1, math.min(Config.QuestsPerDay, #pool) do
+		local id = table.remove(pool, rng:NextInteger(1, #pool))
+		local tier = rng:NextInteger(1, 3)
+		table.insert(list, { Id = id, Tier = tier, Goal = Config.Quests[id].Goals[tier], Progress = 0, Claimed = false })
+	end
+	data.Quests = { Day = day, List = list }
+end
+
+atWar = function(a, b)
+	local war = a and wars[a]
+	return war ~= nil and not war.Over and (war.A == b or war.B == b)
+end
+
+warScore = function(attacker, victim, points)
+	if not atWar(attacker, victim) then
+		return
+	end
+	local war = wars[attacker]
+	if war.A == attacker then
+		war.ScoreA += points
+	else
+		war.ScoreB += points
+	end
+	pushState(war.A)
+	pushState(war.B)
+end
+
+-- Count progress towards daily quests and the tutorial
+progressQuest = function(player, kind, amount)
+	local data = playerData[player]
+	if not data or isBot(player) then
+		return
+	end
+	amount = amount or 1
+	rollQuests(data)
+	for _, quest in ipairs(data.Quests.List) do
+		if quest.Id == kind and not quest.Claimed and quest.Progress < quest.Goal then
+			quest.Progress = math.min(quest.Goal, quest.Progress + amount)
+			if quest.Progress >= quest.Goal then
+				fire(R.Notify, player, "✅ Quest done: " .. string.format(Config.Quests[quest.Id].Text, quest.Goal) .. " - claim it in DAILY!")
+			end
+		end
+	end
+	local step = Config.Tutorial[data.Tutorial]
+	if step and step.Quest == kind then
+		local reward = payoutFor(player) * Config.TutorialRewardPayouts
+		data.Cash += reward
+		data.Tutorial += 1
+		if Config.Tutorial[data.Tutorial] then
+			fire(R.Notify, player, "Tutorial step done! +$" .. Config.Format(reward))
+		else
+			data.Tutorial = 99
+			fire(R.Notify, player, "🎓 Tutorial complete! +$" .. Config.Format(reward) .. ". Check DAILY for quests.")
+		end
+	end
+end
+
+local function tutorialTarget(player, step)
+	local plot = playerPlot[player]
+	if not plot then
+		return nil
+	end
+	local origin = plot.Origin
+	if step == 1 then
+		return origin + L.LAUNCH_SPOT + Vector3.new(0, 6, 0)
+	elseif step == 2 then
+		return origin + L.PAD_ANCHORS.Reactor + Vector3.new(0, 4, 0)
+	elseif step == 3 then
+		return origin + L.BANK_COLLECT_SPOT + Vector3.new(0, 4, 0)
+	elseif step == 4 then
+		local holder = plot.SkillPrompt and plot.SkillPrompt.Parent
+		if holder and holder:IsA("BasePart") then
+			return holder.Position
+		end
+	end
+	return nil
+end
+
+local function dailyInfo(data)
+	local streak = data.Daily.Streak
+	if data.Daily.LastClaim > 0 and os.time() - data.Daily.LastClaim > Config.DailyStreakBreak then
+		streak = 0
+	end
+	local day = streak % #Config.DailyRewards + 1
+	local readyAt = data.Daily.LastClaim > 0 and data.Daily.LastClaim + Config.DailyCooldown or 0
+	return day, readyAt, streak
+end
+
+local function rewardText(cash, uranium, spins)
+	local parts = {}
+	if cash and cash > 0 then
+		table.insert(parts, "$" .. Config.Format(cash))
+	end
+	if uranium and uranium > 0 then
+		table.insert(parts, Config.Format(uranium) .. " uranium")
+	end
+	if spins and spins > 0 then
+		table.insert(parts, spins .. (spins == 1 and " spin" or " spins"))
+	end
+	return table.concat(parts, " + ")
+end
+
+local function claimDaily(player)
+	local data = playerData[player]
+	if not data then
+		return false, "Still loading..."
+	end
+	local day, readyAt, streak = dailyInfo(data)
+	if os.time() < readyAt then
+		return false, "Next reward in " .. formatTime(readyAt - os.time()) .. "."
+	end
+	local reward = Config.DailyRewards[day]
+	local cash = math.floor(payoutFor(player) * (reward.Payouts or 0))
+	data.Cash += cash
+	data.Uranium += reward.Uranium or 0
+	data.Spins += reward.Spins or 0
+	data.Daily.Streak = streak + 1
+	data.Daily.LastClaim = os.time()
+	refresh(player)
+	return true, string.format("Day %d reward: %s!", day, rewardText(cash, reward.Uranium, reward.Spins))
+end
+
+local function claimQuest(player, index)
+	local data = playerData[player]
+	if not data or type(index) ~= "number" then
+		return false
+	end
+	rollQuests(data)
+	local quest = data.Quests.List[index]
+	if not quest or quest.Claimed then
+		return false, "Already claimed."
+	end
+	if quest.Progress < quest.Goal then
+		return false, "Not finished yet."
+	end
+	quest.Claimed = true
+	local cash = math.floor(payoutFor(player) * Config.QuestRewardPayouts[quest.Tier])
+	local uranium = Config.QuestRewardUranium[quest.Tier]
+	data.Cash += cash
+	data.Uranium += uranium
+	addXP(player, 30 * quest.Tier)
+	refresh(player)
+	return true, "Quest reward: " .. rewardText(cash, uranium) .. "!"
+end
+
+R.ProgressRemote.OnServerInvoke = function(player, action, arg)
+	if action == "ClaimDaily" then
+		return claimDaily(player)
+	elseif action == "ClaimQuest" then
+		return claimQuest(player, arg)
+	elseif action == "SkipTutorial" then
+		local data = playerData[player]
+		if data then
+			data.Tutorial = 99
+			refresh(player)
+		end
+		return true
+	end
+	return false
+end
+
+---------------------------------------------------------------------------
+-- War mode
+---------------------------------------------------------------------------
+local function endWar(war, forfeitBy)
+	if war.Over then
+		return
+	end
+	war.Over = true
+	if wars[war.A] == war then
+		wars[war.A] = nil
+	end
+	if wars[war.B] == war then
+		wars[war.B] = nil
+	end
+	local winner, loser
+	if forfeitBy then
+		winner = forfeitBy == war.A and war.B or war.A
+		loser = forfeitBy
+	elseif war.ScoreA > war.ScoreB then
+		winner, loser = war.A, war.B
+	elseif war.ScoreB > war.ScoreA then
+		winner, loser = war.B, war.A
+	end
+	local score = string.format("%d - %d", war.ScoreA, war.ScoreB)
+	if winner then
+		local data = playerData[winner]
+		if data then
+			local cash = math.floor(payoutFor(winner) * Config.War.PrizePayouts)
+			data.Cash += cash
+			data.Uranium += Config.War.PrizeUranium
+			data.WarWins += 1
+			addXP(winner, 250)
+			fire(R.Notify, winner, "🏆 You WON the war! +" .. rewardText(cash, Config.War.PrizeUranium))
+			refresh(winner)
+		end
+		local loserData = playerData[loser]
+		if loserData and loser ~= forfeitBy then
+			local cash = math.floor(payoutFor(loser) * Config.War.LoserPayouts)
+			loserData.Cash += cash
+			fire(R.Notify, loser, "You lost the war. Consolation: $" .. Config.Format(cash))
+			refresh(loser)
+		end
+		R.Notify:FireAllClients("⚔ WAR OVER: " .. displayName(winner) .. " beat " .. displayName(loser) .. " (" .. score .. ")")
+	else
+		for _, side in ipairs({ war.A, war.B }) do
+			local data = playerData[side]
+			if data then
+				local cash = math.floor(payoutFor(side) * Config.War.LoserPayouts)
+				data.Cash += cash
+				refresh(side)
+			end
+		end
+		R.Notify:FireAllClients("⚔ WAR OVER: it's a draw (" .. score .. ")!")
+	end
+end
+
+local function startWar(a, b)
+	local war = { A = a, B = b, ScoreA = 0, ScoreB = 0, EndsAt = now() + Config.War.Duration }
+	wars[a] = war
+	wars[b] = war
+	warInvites[a] = nil
+	warInvites[b] = nil
+	R.Notify:FireAllClients("⚔ WAR! " .. displayName(a) .. " vs " .. displayName(b) .. " for " .. math.floor(Config.War.Duration / 60) .. " minutes!")
+	refresh(a)
+	refresh(b)
+	task.delay(Config.War.Duration, endWar, war)
+	-- demo bots fight back so you can test wars solo in Studio
+	for _, side in ipairs({ a, b }) do
+		if isBot(side) then
+			local enemy = side == a and b or a
+			task.spawn(function()
+				while not war.Over do
+					task.wait(math.random(12, 25))
+					if not war.Over and playerPlot[enemy] then
+						launch(side, { Kind = "Player", UserId = enemy.UserId })
+					end
+				end
+			end)
+		end
+	end
+end
+
+local function declareWar(player, userId)
+	local data = playerData[player]
+	local target = type(userId) == "number" and getPlayerById(userId) or nil
+	if not data or not target or target == player or not playerData[target] then
+		return false, "Pick a player to declare war on."
+	end
+	if isAlly(player, target) then
+		return false, "You can't go to war with your own clan!"
+	end
+	if wars[player] then
+		return false, "You're already at war!"
+	end
+	if wars[target] then
+		return false, displayName(target) .. " is already at war."
+	end
+	local rankRule = not RunService:IsStudio() -- skipped in Studio so wars can be tested on bots
+	if rankRule and (data.Rank < Config.War.MinRank or playerData[target].Rank < Config.War.MinRank) then
+		return false, "Both players need Rank " .. Config.War.MinRank .. "+ to fight a war."
+	end
+	if os.clock() < (warCooldown[player] or 0) then
+		return false, "You can declare war again in " .. math.ceil(warCooldown[player] - os.clock()) .. "s."
+	end
+	warCooldown[player] = os.clock() + Config.War.Cooldown
+	if isBot(target) then
+		startWar(player, target)
+		return true, "War started!"
+	end
+	local invite = { From = player, Expires = os.clock() + Config.War.InviteTimeout }
+	warInvites[target] = invite
+	fire(R.WarInviteRemote, target, player.UserId, displayName(player), Config.War.InviteTimeout)
+	task.delay(Config.War.InviteTimeout, function()
+		if warInvites[target] == invite then
+			warInvites[target] = nil
+			fire(R.Notify, player, displayName(target) .. " didn't answer your war declaration.")
+		end
+	end)
+	return true, "War declared! Waiting for " .. displayName(target) .. " to accept..."
+end
+
+R.WarRemote.OnServerInvoke = function(player, action, userId)
+	if action == "Declare" then
+		return declareWar(player, userId)
+	end
+	local invite = warInvites[player]
+	if not invite or os.clock() > invite.Expires or not playerData[invite.From] then
+		warInvites[player] = nil
+		return false, "That war invite has expired."
+	end
+	warInvites[player] = nil
+	if action == "Accept" then
+		if wars[player] or wars[invite.From] then
+			return false, "Someone is already at war."
+		end
+		startWar(invite.From, player)
+		return true
+	end
+	fire(R.Notify, invite.From, displayName(player) .. " refused your war. Coward!")
+	return true
+end
+
+forfeitWar = function(player)
+	local war = wars[player]
+	if war then
+		endWar(war, player)
+	end
+	warInvites[player] = nil
+	warCooldown[player] = nil
+end
+
+-- Extra fields added to every client state update
+extraState = function(player, state)
+	local data = playerData[player]
+	if isBot(player) then
+		return
+	end
+	rollQuests(data)
+	local day, readyAt, streak = dailyInfo(data)
+	local rewards = {}
+	for i, reward in ipairs(Config.DailyRewards) do
+		rewards[i] = rewardText(math.floor(payoutFor(player) * (reward.Payouts or 0)), reward.Uranium, reward.Spins)
+	end
+	state.Daily = { Day = day, ReadyAt = readyAt, Streak = streak, Rewards = rewards }
+	local quests = {}
+	for i, quest in ipairs(data.Quests.List) do
+		quests[i] = {
+			Text = string.format(Config.Quests[quest.Id].Text, quest.Goal),
+			Progress = quest.Progress,
+			Goal = quest.Goal,
+			Claimed = quest.Claimed,
+			Reward = rewardText(math.floor(payoutFor(player) * Config.QuestRewardPayouts[quest.Tier]), Config.QuestRewardUranium[quest.Tier]),
+		}
+	end
+	state.Quests = quests
+	local d = os.date("!*t")
+	state.QuestsResetIn = 86400 - (d.hour * 3600 + d.min * 60 + d.sec)
+	local step = Config.Tutorial[data.Tutorial]
+	if step then
+		state.Tutorial = { Step = data.Tutorial, Total = #Config.Tutorial, Text = step.Text, Target = tutorialTarget(player, data.Tutorial) }
+	end
+	local war = wars[player]
+	if war and not war.Over then
+		local mine = war.A == player
+		local enemy = mine and war.B or war.A
+		state.War = {
+			Enemy = displayName(enemy),
+			EnemyUserId = enemy.UserId,
+			EndsAt = war.EndsAt,
+			Mine = mine and war.ScoreA or war.ScoreB,
+			Theirs = mine and war.ScoreB or war.ScoreA,
+		}
+	end
+	state.WarWins = data.WarWins
+end
+
+end
+
+---------------------------------------------------------------------------
+-- Leaderboards: global OrderedDataStores, shown on boards in the middle and
+-- in the TOP window. Falls back to this server's players if stores are off.
+---------------------------------------------------------------------------
+local LB_KINDS = {
+	{ Id = "Nukes", Title = "💥 MOST NUKES", Value = function(data) return data.TotalNukes end },
+	{ Id = "Cash", Title = "💰 RICHEST", Value = function(data) return data.Cash end, Money = true },
+	{ Id = "Rank", Title = "⭐ HIGHEST RANK", Value = function(data) return data.Rebirths * 1000 + data.Rank end, Rank = true },
+	{ Id = "Clans", Title = "🛡 TOP CLANS", Clan = true },
+}
+local lbStores = {}
+pcall(function()
+	for _, kind in ipairs(LB_KINDS) do
+		lbStores[kind.Id] = DataStoreService:GetOrderedDataStore(Config.LeaderboardKey .. "_" .. kind.Id)
+	end
+end)
+local nameCache = {}
+
+local function nameFor(userId)
+	if nameCache[userId] then
+		return nameCache[userId]
+	end
+	local live = getPlayerById(userId)
+	if live then
+		nameCache[userId] = live.DisplayName
+		return live.DisplayName
+	end
+	local ok, name = pcall(function()
+		return Players:GetNameFromUserIdAsync(userId)
+	end)
+	nameCache[userId] = ok and name or ("Player " .. userId)
+	return nameCache[userId]
+end
+
+local function formatLB(kind, value)
+	if kind.Money then
+		return "$" .. Config.Format(value)
+	elseif kind.Rank then
+		local rebirths, rank = math.floor(value / 1000), value % 1000
+		return rebirths > 0 and string.format("R%d  ★%d", rebirths, rank) or ("Rank " .. rank)
+	end
+	return Config.Format(value)
+end
+
+local boardRows = {} -- [kind id] = { TextLabel x size }
+do
+	local folder = make("Folder", { Name = "Leaderboards" }, workspace)
+	for i, kind in ipairs(LB_KINDS) do
+		local angle = math.rad(45 + (i - 1) * 90)
+		local direction = Vector3.new(math.cos(angle), 0, math.sin(angle))
+		local position = practicePlot.Origin + direction * 150 + Vector3.new(0, 50, 0)
+		local board = make("Part", {
+			Name = kind.Id .. "Board",
+			Anchored = true,
+			CanCollide = false,
+			Size = Vector3.new(60, 80, 2),
+			CFrame = CFrame.lookAt(position, position + direction),
+			Color = Color3.fromRGB(20, 24, 34),
+			Material = Enum.Material.SmoothPlastic,
+		}, folder)
+		make("Part", {
+			Anchored = true,
+			Size = Vector3.new(4, 50, 4),
+			Position = position - Vector3.new(0, 55, 0),
+			Color = Color3.fromRGB(60, 60, 70),
+			Material = Enum.Material.Metal,
+		}, folder)
+		boardRows[kind.Id] = {}
+		for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back }) do
+			local gui = make("SurfaceGui", {
+				Face = face,
+				SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud,
+				PixelsPerStud = 10,
+				LightInfluence = 0,
+				Brightness = 1.5,
+				MaxDistance = 2500,
+			}, board)
+			make("TextLabel", {
+				Size = UDim2.new(1, 0, 0, 80),
+				BackgroundColor3 = Color3.fromRGB(200, 40, 40),
+				Text = kind.Title,
+				TextScaled = true,
+				Font = Enum.Font.GothamBlack,
+				TextColor3 = Color3.new(1, 1, 1),
+			}, gui)
+			for row = 1, Config.LeaderboardSize do
+				local label = make("TextLabel", {
+					Size = UDim2.new(1, -20, 0, 66),
+					Position = UDim2.new(0, 10, 0, 80 + (row - 1) * 70 + 10),
+					BackgroundTransparency = row % 2 == 0 and 1 or 0.85,
+					BackgroundColor3 = Color3.new(1, 1, 1),
+					Text = "",
+					TextScaled = true,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					Font = Enum.Font.GothamBold,
+					TextColor3 = row == 1 and Color3.fromRGB(255, 215, 80) or Color3.new(1, 1, 1),
+				}, gui)
+				table.insert(boardRows[kind.Id], label)
+			end
+		end
+	end
+end
+
+local function localRows(kind)
+	local rows = {}
+	if kind.Clan then
+		local totals = {}
+		for _, data in pairs(playerData) do
+			if data.Clan ~= "" then
+				totals[data.Clan] = (totals[data.Clan] or 0) + data.TotalNukes
+			end
+		end
+		for clan, total in pairs(totals) do
+			table.insert(rows, { Name = clan, Value = total })
+		end
+	else
+		for player, data in pairs(playerData) do
+			table.insert(rows, { Name = player.DisplayName or player.Name, Value = kind.Value(data) })
+		end
+	end
+	table.sort(rows, function(a, b)
+		return a.Value > b.Value
+	end)
+	while #rows > Config.LeaderboardSize do
+		table.remove(rows)
+	end
+	return rows
+end
+
+local function refreshLeaderboards()
+	-- push this server's numbers
+	for player, data in pairs(playerData) do
+		if typeof(player) == "Instance" and not noSave[player] then
+			for _, kind in ipairs(LB_KINDS) do
+				local store = lbStores[kind.Id]
+				if store and not kind.Clan then
+					pcall(function()
+						store:SetAsync(tostring(player.UserId), math.clamp(math.floor(kind.Value(data)), 0, 2 ^ 53))
+					end)
+				end
+			end
+		end
+	end
+	local pending = clanPending
+	clanPending = {}
+	if lbStores.Clans then
+		for clan, count in pairs(pending) do
+			pcall(function()
+				lbStores.Clans:IncrementAsync(clan, count)
+			end)
+		end
+	end
+	-- read the global top 10 (or fall back to this server)
+	local all = {}
+	for _, kind in ipairs(LB_KINDS) do
+		local rows = nil
+		local store = lbStores[kind.Id]
+		if store then
+			local ok, pages = pcall(function()
+				return store:GetSortedAsync(false, Config.LeaderboardSize)
+			end)
+			if ok and pages then
+				rows = {}
+				for _, entry in ipairs(pages:GetCurrentPage()) do
+					local name = kind.Clan and entry.key or nameFor(tonumber(entry.key) or 0)
+					table.insert(rows, { Name = name, Value = entry.value })
+				end
+			end
+		end
+		if not rows or #rows == 0 then
+			rows = localRows(kind)
+		end
+		local labels = boardRows[kind.Id]
+		local shown = {}
+		for row = 1, Config.LeaderboardSize do
+			local entry = rows[row]
+			local text = entry and string.format("%d. %s  -  %s", row, entry.Name, formatLB(kind, entry.Value)) or ""
+			shown[row] = text
+		end
+		for index, label in ipairs(labels) do
+			label.Text = shown[(index - 1) % Config.LeaderboardSize + 1]
+		end
+		all[kind.Id] = { Title = kind.Title, Rows = shown }
+	end
+	ReplicatedStorage:SetAttribute("Leaderboards", HttpService:JSONEncode(all))
+end
+
+task.spawn(function()
+	task.wait(8)
+	while true do
+		local ok, err = pcall(refreshLeaderboards)
+		if not ok then
+			warn("[NukeACountry] Leaderboard refresh failed: " .. tostring(err))
+		end
+		task.wait(Config.LeaderboardRefresh)
+	end
+end)
+
+---------------------------------------------------------------------------
+-- Event: enemy airship. Click it to shoot it; anti-air turrets help.
+-- Everyone who damaged it shares gems and uranium.
+---------------------------------------------------------------------------
+local eventFolder = make("Folder", { Name = "Event" }, workspace)
+
+local function updateEventState()
+	local hp, maxHp = 0, 0
+	for _, ship in ipairs(airships) do
+		hp += math.max(ship.HP, 0)
+		maxHp += ship.MaxHP
+	end
+	ReplicatedStorage:SetAttribute("EventActive", #airships > 0)
+	ReplicatedStorage:SetAttribute("EventHP", hp)
+	ReplicatedStorage:SetAttribute("EventMaxHP", math.max(maxHp, 1))
+	ReplicatedStorage:SetAttribute("EventShips", #airships)
+end
+updateEventState()
+
+local function buildAirship(position)
+	local model = make("Model", { Name = "EnemyAirship" }, eventFolder)
+	local cf = CFrame.new(position)
+	local hull = make("Part", {
+		Name = "Hull",
+		Anchored = true,
+		CanCollide = false,
+		Size = Vector3.new(16, 9, 50),
+		CFrame = cf,
+		Color = Color3.fromRGB(45, 40, 50),
+		Material = Enum.Material.Metal,
+	}, model)
+	model.PrimaryPart = hull
+	local function piece(size, offset, color, material, shape)
+		local part = make("Part", { Size = size, CFrame = cf * offset, Color = color, Material = material or Enum.Material.Metal, Shape = shape or Enum.PartType.Block }, model)
+		weldTo(hull, part)
+		part.CanQuery = true
+		return part
+	end
+	piece(Vector3.new(22, 16, 44), CFrame.new(0, 13, 0), Color3.fromRGB(70, 20, 25), Enum.Material.Fabric)
+	piece(Vector3.new(16.4, 1, 50.4), CFrame.new(0, 1, 0), Color3.fromRGB(255, 40, 40), Enum.Material.Neon)
+	piece(Vector3.new(30, 1.5, 8), CFrame.new(0, 0, 10), Color3.fromRGB(60, 55, 65))
+	for _, x in ipairs({ -15, 15 }) do
+		local engine = piece(Vector3.new(6, 4, 4), CFrame.new(x, 0, 18) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(50, 50, 55), Enum.Material.Metal, Enum.PartType.Cylinder)
+		make("Fire", { Size = 5, Heat = 0, Color = Color3.fromRGB(255, 90, 40) }, engine)
+	end
+	local cannon = piece(Vector3.new(2, 2, 10), CFrame.new(0, -5, -14), Color3.fromRGB(30, 30, 30))
+	make("PointLight", { Color = Color3.fromRGB(255, 40, 40), Range = 40, Brightness = 3 }, hull)
+	local gui = make("BillboardGui", { Size = UDim2.fromScale(24, 3.5), StudsOffset = Vector3.new(0, 26, 0), AlwaysOnTop = true, MaxDistance = 3000 }, hull)
+	make("TextLabel", {
+		Size = UDim2.fromScale(1, 0.5),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.GothamBlack,
+		TextScaled = true,
+		TextColor3 = Color3.fromRGB(255, 90, 80),
+		TextStrokeTransparency = 0.3,
+		Text = "ENEMY AIRSHIP",
+	}, gui)
+	local back = make("Frame", { Position = UDim2.fromScale(0, 0.6), Size = UDim2.fromScale(1, 0.35), BackgroundColor3 = Color3.fromRGB(40, 0, 0) }, gui)
+	local bar = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(255, 60, 60), BorderSizePixel = 0 }, back)
+	return model, hull, bar, nil, cannon
+end
+
+local function removeShip(ship)
+	for i, other in ipairs(airships) do
+		if other == ship then
+			table.remove(airships, i)
+			break
+		end
+	end
+	ship.Gone = true
+	for part, owner in pairs(shipByPart) do
+		if owner == ship then
+			shipByPart[part] = nil
+		end
+	end
+	if ship.Model.Parent then
+		ship.Model:Destroy()
+	end
+	updateEventState()
+end
+
+local function destroyShip(ship)
+	if ship.Gone then
+		return
+	end
+	bigBlast(ship.Hull.Position, 50, true, Config.RocketSkins.Inferno)
+	local total = 0
+	for _, amount in pairs(ship.Damage) do
+		total += amount
+	end
+	for player, amount in pairs(ship.Damage) do
+		local data = playerData[player]
+		if data and player.Parent and total > 0 then
+			local share = amount / total
+			local cash = math.max(1, math.floor(payoutFor(player) * Config.Airship.RewardPayouts * math.min(1, share * 2)))
+			local uranium = math.max(20, math.floor(Config.Airship.RewardUranium * math.min(1, share * 2) * (1 + data.Upgrades.CountrySize * 0.5)))
+			data.Cash += cash
+			data.Uranium += uranium
+			data.ShipsDowned += 1
+			progressQuest(player, "Ships")
+			addXP(player, math.floor(Config.Airship.XP * math.min(1, share * 2)))
+			fire(R.Notify, player, string.format("Airship down! +$%s, +%s uranium.", Config.Format(cash), Config.Format(uranium)))
+			refresh(player)
+		end
+	end
+	removeShip(ship)
+	if #airships == 0 then
+		R.Notify:FireAllClients("All enemy airships destroyed!")
+	end
+end
+
+damageShip = function(ship, player, amount)
+	if ship.Gone or ship.HP <= 0 then
+		return
+	end
+	ship.HP -= amount
+	if player then
+		ship.Damage[player] = (ship.Damage[player] or 0) + amount
+	end
+	ship.Bar.Size = UDim2.fromScale(math.max(ship.HP, 0) / ship.MaxHP, 1)
+	updateEventState()
+	if ship.HP <= 0 then
+		destroyShip(ship)
+	end
+end
+
+local function randomRingPoint()
+	local angle = math.random() * math.pi * 2
+	local radius = math.random() * Config.RingRadius * 0.95
+	return Vector3.new(math.cos(angle) * radius, 110 + math.random(0, 50), math.sin(angle) * radius)
+end
+
+local lastClick = {}
+local nextShipId = 0
+local function spawnShip(index, count, playerCount)
+	local maxHp = Config.Airship.BaseHP + Config.Airship.HPPerPlayer * playerCount
+	local angle = (index / count) * math.pi * 2
+	local start = Vector3.new(math.cos(angle) * Config.RingRadius * 0.4, 130, math.sin(angle) * Config.RingRadius * 0.4)
+	local model, hull, bar, click, cannon = buildAirship(start)
+	local ship = { Model = model, Hull = hull, Bar = bar, Cannon = cannon, HP = maxHp, MaxHP = maxHp, Damage = {}, Ends = os.clock() + Config.Airship.Lifetime }
+	table.insert(airships, ship)
+
+	nextShipId += 1
+	ship.Id = nextShipId
+	for _, part in ipairs(model:GetDescendants()) do
+		if part:IsA("BasePart") then
+			shipByPart[part] = ship
+		end
+	end
+
+	task.spawn(function()
+		local waypoint = randomRingPoint()
+		local hoverUntil = 0
+		local nextBomb = os.clock() + Config.Airship.BombEvery + math.random() * 2
+		local nextVolley = os.clock() + 1
+		while not ship.Gone do
+			local dt = RunService.Heartbeat:Wait()
+			if os.clock() > ship.Ends then
+				removeShip(ship)
+				if #airships == 0 then
+					R.Notify:FireAllClients("The enemy airships flew away...")
+				end
+				break
+			end
+			-- hover in the ring, drifting from spot to spot
+			local pos = hull.Position
+			local direction = waypoint - pos
+			if direction.Magnitude < 8 then
+				if hoverUntil == 0 then
+					hoverUntil = os.clock() + 3 + math.random() * 4
+				elseif os.clock() > hoverUntil then
+					hoverUntil = 0
+					-- head for a base half the time, otherwise anywhere in the ring
+					local plots = {}
+					for _, plot in pairs(playerPlot) do
+						table.insert(plots, plot)
+					end
+					if #plots > 0 and math.random() < 0.6 then
+						local pick = plots[math.random(1, #plots)]
+						waypoint = pick.Origin + Vector3.new(math.random(-50, 50), 110 + math.random(0, 40), math.random(-50, 50))
+					else
+						waypoint = randomRingPoint()
+					end
+				end
+				local bob = Vector3.new(0, math.sin(os.clock() * 1.5) * 0.05, 0)
+				hull.CFrame = hull.CFrame + bob
+			else
+				local newPos = pos + direction.Unit * math.min(direction.Magnitude, 40 * dt)
+				local flat = Vector3.new(direction.X, 0, direction.Z)
+				if flat.Magnitude > 0.5 then
+					hull.CFrame = CFrame.lookAt(newPos, newPos + flat)
+				else
+					hull.CFrame = CFrame.new(newPos) * hull.CFrame.Rotation
+				end
+			end
+			local shipPos = hull.Position
+
+			-- bomb the base below
+			if os.clock() >= nextBomb then
+				nextBomb = os.clock() + Config.Airship.BombEvery
+				local closest, best = nil, math.huge
+				for _, plot in pairs(playerPlot) do
+					local d = (Vector3.new(plot.Origin.X, 0, plot.Origin.Z) - Vector3.new(shipPos.X, 0, shipPos.Z)).Magnitude
+					if d < best then
+						closest, best = plot, d
+					end
+				end
+				if closest and best < 160 then
+					local target = closest.Origin + randomOffset(50)
+					task.spawn(function()
+						local hit = flyArc({ From = ship.Cannon.Position, To = target, Height = 10, Duration = 1.4, Skin = Config.RocketSkins.Inferno })
+						if hit and closest.Folder.Parent then
+							bigBlast(target, 18, false, Config.RocketSkins.Inferno)
+							if closest.ShieldUntil <= now() then
+								damageRandomBuilding(closest, Config.Airship.BombDamage)
+								refresh(closest.Owner)
+							end
+						end
+					end)
+				end
+			end
+
+			-- anti-air turrets shoot back
+			if os.clock() >= nextVolley then
+				nextVolley = os.clock() + 1
+				for owner, plot in pairs(playerPlot) do
+					local data = playerData[owner]
+					if data and data.Upgrades.AATurrets > 0 and isWorking(plot, "AirDefense") and (plot.Origin - shipPos).Magnitude < 320 then
+						turretFire(plot, shipPos)
+						damageShip(ship, owner, Config.Airship.TurretDamage * data.Upgrades.AATurrets)
+						if ship.Gone then
+							break
+						end
+					end
+				end
+			end
+		end
+	end)
+end
+
+local function spawnFleet()
+	local playerCount = #Players:GetPlayers()
+	if playerCount == 0 or #airships > 0 then
+		return
+	end
+	for i = 1, Config.Airship.Count do
+		spawnShip(i, Config.Airship.Count, playerCount)
+	end
+	updateEventState()
+	R.Notify:FireAllClients(string.format("⚠ %d ENEMY AIRSHIPS are attacking! Nuke them from LAUNCH or arm your gun (Q) for cash & uranium!", Config.Airship.Count))
+end
+
+task.spawn(function()
+	task.wait(Config.Airship.FirstAfter)
+	while true do
+		spawnFleet()
+		while #airships > 0 do
+			task.wait(1)
+		end
+		task.wait(Config.Airship.Every)
+	end
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+	lastClick[tostring(player.UserId)] = nil
+	for _, ship in ipairs(airships) do
+		ship.Damage[player] = nil
+	end
+end)
+
+---------------------------------------------------------------------------
+-- Autosave: a crash or shutdown never loses more than a minute
+---------------------------------------------------------------------------
+task.spawn(function()
+	while true do
+		task.wait(Config.AutoSaveEvery)
+		for player in pairs(playerData) do
+			if player.Parent and not noSave[player] then
+				task.spawn(saveData, player)
+			end
+		end
+	end
+end)
+
+---------------------------------------------------------------------------
+-- Main loop: mine, reactor -> bank, auto-launch, pad lights, shields
+---------------------------------------------------------------------------
+task.spawn(function()
+	while true do
+		local dt = task.wait(1)
+		local t = now()
+		for player, data in pairs(playerData) do
+			local plot = playerPlot[player]
+			if plot then
+				if isWorking(plot, "Mine") then
+					data.Uranium += Config.UraniumPerSecond(data) * dt
+				end
+				if isWorking(plot, "Reactor") then
+					data.BankStored = math.min(Config.BankCapacity(data), data.BankStored + Config.ReactorPerSecond(data) * dt)
+				end
+				if data.Skills.AutoLaunch >= 1 and not riding[player] then
+					launch(player)
+				end
+				local ready = t >= plot.NextLaunch and isWorking(plot, "Launch")
+				for i, pad in ipairs(plot.Pads) do
+					pad.Light.Color = ready and Color3.fromRGB(80, 255, 90) or Color3.fromRGB(255, 60, 60)
+					-- put the rocket back on its pad once reloaded
+					if t >= plot.NextLaunch then
+						local spot = plot.Origin + L.PAD_SPOTS[i] + Vector3.new(0, 1.5, 0)
+						local pivot = pad.Rocket:GetPivot()
+						if (pivot.Position - spot).Magnitude > 20 then
+							pad.Rocket:PivotTo(pivot + Vector3.new(0, 30, 0))
+						end
+					end
+				end
+				plot.Shield.Transparency = plot.ShieldUntil > t and 0.2 or 1
+				refresh(player)
+			end
+		end
+	end
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(Config.AutosaveInterval)
+		for player in pairs(playerData) do
+			task.spawn(saveData, player)
+		end
+	end
+end)
+
+---------------------------------------------------------------------------
+-- Studio demo: fill the other plots with bot countries so you can see
+-- how 10 islands fit together and test weapons on them.
+-- Only runs inside Roblox Studio, never in the live game.
+---------------------------------------------------------------------------
+if Config.StudioDemoBots and RunService:IsStudio() then
+	task.delay(3, function()
+		local skins = Config.CountrySkinOrder
+		for i = 1, Config.MaxPlots - 1 do
+			local bot = { Name = "Bot" .. i, DisplayName = "Bot " .. i, UserId = -i, Parent = game }
+			local index = claimPlot(bot)
+			if not index then
+				break
+			end
+			bots[bot.UserId] = bot
+			noSave[bot] = true
+			local data = Config.DefaultData()
+			data.Upgrades.CountrySize = math.random(0, 9)
+			data.Rank = math.random(2, 15)
+			data.Upgrades.Drills = math.random(0, 11)
+			data.Upgrades.Reactor = math.random(1, 60)
+			data.Upgrades.AATurrets = math.random(0, 8)
+			data.Upgrades.TroopTurrets = math.random(0, 6)
+			data.Upgrades.Soldiers = math.random(0, 12)
+			data.Upgrades.Boat = math.random(0, 10)
+			data.Skills.Salvo = math.random(0, 4)
+			local skin = skins[math.random(1, #skins)]
+			data.CountrySkins[skin] = true
+			data.EquippedCountry = skin
+			playerData[bot] = data
+			local plot = buildPlot(bot, index, data)
+			plot.ShieldUntil = 0
+			playerPlot[bot] = plot
+		end
+		refreshAll()
+	end)
+end

@@ -1,0 +1,577 @@
+-- Config (ModuleScript in ReplicatedStorage)
+-- Every number, name and price in the game lives here.
+
+local Config = {}
+
+Config.SaveKey = "NukeACountry_v1" -- change this to wipe everyone's saves
+Config.MaxPlots = 10 -- set Max Players to 10 in Game Settings to match
+Config.StudioDemoBots = true -- fill empty plots with bot countries when testing in Studio
+Config.PlotSpacing = 440
+Config.RingRadius = 720 -- islands sit in a circle this far from the centre
+
+Config.StartCash = 0
+Config.StartUranium = 10
+Config.BaseCooldown = 30 -- launching is free but slow; the skill tree speeds it up
+Config.PayoutScale = 8 -- one big payout per launch
+Config.IslandSize = 220 -- your country: base in the middle, city around it
+Config.OfflineCapHours = 8
+Config.AutoSaveEvery = 60 -- seconds between autosaves
+Config.SessionLockSeconds = 120 -- how long another server's lock is respected
+Config.OfflineRate = 0.5
+Config.AutosaveInterval = 60
+
+Config.RebirthBaseCost = 100000
+Config.RebirthGrowth = 4
+Config.RebirthBonus = 0.5
+
+-- Shields
+Config.JoinShield = 120
+Config.HitShield = 120 -- after a raid on foot
+Config.LockDuration = 90
+Config.LockCooldown = 300
+Config.SpecialCooldown = 10
+
+-- Buildings take damage when other players nuke you (nobody loses cash)
+Config.BuildingHP = 100
+Config.NukeBuildingDamage = 20
+Config.SpecialBuildingDamage = 12 -- per airstrike bomb / barrage nuke
+Config.HannibalBuildingDamage = 60
+Config.RepairTime = 3 -- seconds holding E
+Config.ShootDownWindow = 0.7 -- share of the flight you can still shoot it down in
+
+-- Raids on foot (by boat)
+Config.RaidDuration = 75
+Config.RaidTimePerBoatLevel = 4
+Config.RaidCooldown = 120
+Config.RaidHoldTime = 4
+Config.GroundRaidSteal = 0.10
+Config.GroundRaidBonus = 5
+Config.BoatSpeed = 140 -- studs per second at level 0
+Config.BoatSpeedPerLevel = 0.15
+
+-- Combat
+Config.GunFireRate = 0.11
+Config.GunDamage = 20
+Config.HeadshotDamage = 40
+Config.DefenseDamage = 25
+Config.SoldierHealth = 40
+Config.SoldierDamage = 5
+Config.SoldierRange = 90
+Config.TroopTurretHealth = 150
+Config.TroopTurretDamage = 4
+Config.TroopTurretRange = 110
+
+-- Movement during raids
+Config.CombatWalkSpeed = 22
+Config.CombatSprintSpeed = 30
+Config.SlideSpeed = 50
+Config.SlideTime = 0.75
+
+-- Clans
+Config.ClanCost = 5000
+Config.ClanBonusPerMember = 0.1
+Config.ClanBonusMax = 0.5
+
+-- Spin wheel
+Config.FreeSpinInterval = 12 * 3600
+
+-- Fictional country tiers. "Country Tier" upgrades your country: bigger city, bigger payouts.
+Config.Countries = {
+	{ Name = "Pebble Isle", Grid = 4, Value = 25, Cost = 10 },
+	{ Name = "Grumbleshire", Grid = 5, Value = 90, Cost = 18 },
+	{ Name = "Vexmoor", Grid = 6, Value = 300, Cost = 30 },
+	{ Name = "Duskreach", Grid = 7, Value = 1000, Cost = 45 },
+	{ Name = "Ironvale", Grid = 8, Value = 3500, Cost = 65 },
+	{ Name = "Cindermark", Grid = 9, Value = 12000, Cost = 90 },
+	{ Name = "Stormhollow", Grid = 10, Value = 40000, Cost = 120 },
+	{ Name = "Titanreach", Grid = 11, Value = 140000, Cost = 160 },
+	{ Name = "Megalopia", Grid = 12, Value = 500000, Cost = 210 },
+	{ Name = "Omnia Prime", Grid = 13, Value = 2000000, Cost = 280 },
+}
+
+---------------------------------------------------------------------------
+-- Upgrades (bought on the pads in front of each building, or in the shop)
+---------------------------------------------------------------------------
+Config.UpgradeOrder = {
+	"CountrySize",
+	"Drills",
+	"DrillSpeed",
+	"Reactor",
+	"Bank",
+	"AATurrets",
+	"TroopTurrets",
+	"Soldiers",
+	"Boat",
+}
+
+Config.Upgrades = {
+	CountrySize = { Name = "Country Tier", Desc = "Grow your country's city: bigger payouts.", Max = 9, BaseCost = 600, Growth = 4.2 },
+	Drills = { Name = "Uranium Drill", Desc = "Another drill. More uranium every second.", Max = 11, BaseCost = 50, Growth = 1.65 },
+	DrillSpeed = { Name = "Drill Speed", Desc = "+25% uranium from every drill.", Max = 20, BaseCost = 120, Growth = 1.7 },
+	Reactor = { Name = "Reactor", Desc = "Makes cash every second. Collect it at the Reactor.", Max = 100, BaseCost = 300, Growth = 1.15 },
+	Bank = { Name = "Reactor Storage", Desc = "Reactor holds +1 minute of cash before you collect.", Max = 20, BaseCost = 400, Growth = 1.6 },
+	AATurrets = { Name = "Anti-Air Turret", Desc = "+9% chance to shoot down incoming nukes.", Max = 8, BaseCost = 1000, Growth = 2 },
+	TroopTurrets = { Name = "Anti-Troop Turret", Desc = "Gun turret that shoots raiders.", Max = 6, BaseCost = 1500, Growth = 2.1 },
+	Soldiers = { Name = "Soldier Squad", Desc = "Soldiers guard your vault from raiders.", Max = 12, BaseCost = 700, Growth = 1.8 },
+	Boat = { Name = "Raid Boat", Desc = "Faster boat and +4s raid time.", Max = 10, BaseCost = 2000, Growth = 2.2 },
+}
+
+-- Which building's pads sell which upgrades
+Config.BuildingUpgrades = {
+	Launch = { "CountrySize" },
+	Mine = { "Drills", "DrillSpeed" },
+	Reactor = { "Reactor" },
+	Bank = { "Bank" },
+	AirDefense = { "AATurrets" },
+	Barracks = { "Soldiers", "TroopTurrets" },
+	Dock = { "Boat" },
+}
+Config.BuildingNames = {
+	Launch = "Launch Control",
+	Mine = "Uranium Mine",
+	Reactor = "Reactor",
+	Bank = "Bank",
+	AirDefense = "Air Defense",
+	Barracks = "Barracks",
+	Depot = "Weapons Depot",
+}
+
+---------------------------------------------------------------------------
+-- Nuke Skill Tree (paid with uranium, or gems). Grid = where the node sits
+-- in the tree window (column, row). Requires = { { node, level } ... }
+---------------------------------------------------------------------------
+Config.SkillOrder = { "Yield", "Radius", "Demolition", "Reload", "Salvo", "Speed", "Stealth", "AutoLaunch" }
+Config.Skills = {
+	Yield = { Name = "Warhead Yield", Desc = "+50% cash per nuke.", Max = 25, BaseCost = 20, Growth = 1.45, Grid = Vector2.new(2, 1), Requires = {} },
+	Radius = { Name = "Blast Radius", Desc = "Bigger blast: flattens more of their city.", Max = 10, BaseCost = 60, Growth = 1.6, Grid = Vector2.new(1, 2), Requires = { { "Yield", 2 } } },
+	Demolition = { Name = "Demolition", Desc = "+25% damage to enemy buildings.", Max = 8, BaseCost = 150, Growth = 1.7, Grid = Vector2.new(1, 3), Requires = { { "Radius", 3 } } },
+	Reload = { Name = "Reload Speed", Desc = "Launch 6% faster.", Max = 15, BaseCost = 40, Growth = 1.5, Grid = Vector2.new(2, 2), Requires = { { "Yield", 1 } } },
+	Salvo = { Name = "Salvo", Desc = "+1 nuke per launch (up to 5).", Max = 4, BaseCost = 300, Growth = 3, Grid = Vector2.new(2, 3), Requires = { { "Reload", 3 } } },
+	Speed = { Name = "Missile Speed", Desc = "Nukes fly 10% faster.", Max = 10, BaseCost = 80, Growth = 1.55, Grid = Vector2.new(2, 4), Requires = { { "Salvo", 1 } } },
+	Stealth = { Name = "Stealth Coating", Desc = "-6% enemy anti-air hit chance.", Max = 10, BaseCost = 120, Growth = 1.6, Grid = Vector2.new(3, 2), Requires = { { "Yield", 3 } } },
+	AutoLaunch = { Name = "Auto-Launcher", Desc = "Fires for you, even AFK. Kept after rebirth.", Max = 1, BaseCost = 800, Growth = 1, Grid = Vector2.new(3, 3), Requires = { { "Reload", 5 } } },
+}
+
+-- Enemy airship event
+Config.Airship = {
+	FirstAfter = 90, -- seconds after the server starts
+	Every = 300,
+	Lifetime = 100,
+	Count = 5, -- ships per attack
+	BaseHP = 200,
+	HPPerPlayer = 120,
+	ClickDamage = 12,
+	TurretDamage = 4, -- per anti-air turret level, per volley
+	BombEvery = 3,
+	BombDamage = 10, -- to a building
+	RewardPayouts = 6, -- cash per ship = this many of your nuke payouts
+	RewardUranium = 120, -- per ship
+	XP = 50, -- per ship
+	NukeDamage = 150, -- per nuke that hits a ship (x warhead yield)
+}
+
+---------------------------------------------------------------------------
+-- Personal weapons: shoot airships any time (Q to arm), and fight in raids.
+-- Loadout has 2 slots (keys 1 and 2). Each weapon upgrades with cash.
+---------------------------------------------------------------------------
+Config.WeaponOrder = { "Rifle", "Shotgun", "Sniper", "Minigun", "Launcher" }
+Config.Weapons = {
+	Rifle = { Name = "Assault Rifle", Damage = 14, Pellets = 1, Spread = 0.01, FireRate = 0.11, Range = 450, Cash = 0, Color = Color3.fromRGB(45, 48, 52) },
+	Shotgun = { Name = "Shotgun", Damage = 9, Pellets = 7, Spread = 0.06, FireRate = 0.75, Range = 160, Cash = 5000, Color = Color3.fromRGB(110, 70, 40) },
+	Sniper = { Name = "Sniper", Damage = 90, Pellets = 1, Spread = 0, FireRate = 1.3, Range = 1500, Cash = 40000, Color = Color3.fromRGB(40, 60, 40) },
+	Minigun = { Name = "Minigun", Damage = 8, Pellets = 1, Spread = 0.03, FireRate = 0.05, Range = 400, Cash = 150000, Color = Color3.fromRGB(70, 70, 80) },
+	Launcher = { Name = "Rocket Launcher", Damage = 140, Pellets = 1, Spread = 0, FireRate = 2.2, Range = 900, Splash = 25, Cash = 500000, Color = Color3.fromRGB(90, 30, 30) },
+}
+Config.WeaponMaxLevel = 20
+
+function Config.WeaponUpgradeCost(id, level)
+	local base = math.max(Config.Weapons[id].Cash or 0, 2000)
+	return math.floor(base * 0.5 * (1.6 ^ level))
+end
+
+function Config.WeaponDamage(id, level)
+	return Config.Weapons[id].Damage * (1 + 0.12 * level)
+end
+
+---------------------------------------------------------------------------
+-- Special weapons: Robux only (also from codes and the wheel)
+---------------------------------------------------------------------------
+Config.SpecialOrder = { "Airstrike", "Barrage", "Hannibal" }
+Config.Specials = {
+	Airstrike = { Name = "Airstrike", Icon = "✈", Desc = "3 jets bomb a target.", Hits = 3, SelfPayout = 10 },
+	Barrage = { Name = "Nuclear Barrage", Icon = "☄", Desc = "10 nukes rain down on one target.", Hits = 10, SelfPayout = 40 },
+	Hannibal = {
+		Name = "Hannibal Directive",
+		Icon = "☢",
+		Desc = "Nukes EVERY country and base on the server.",
+		Hits = 1,
+		SelfPayout = 150,
+		OtherCountryPayout = 15,
+	},
+}
+
+---------------------------------------------------------------------------
+-- Robux developer products. Create them on the Creator Hub
+-- (your game > Monetization > Developer Products) and paste the IDs here.
+-- Id = 0 means "not set up yet".
+---------------------------------------------------------------------------
+Config.ProductOrder = { "Airstrike", "Barrage", "Hannibal", "UraniumCrate", "CashSmall", "CashMedium", "CashLarge", "Spins3", "Spins10", "Revenge" }
+Config.Products = {
+	Airstrike = { Id = 0, Name = "3x Airstrike", Price = 49, Grant = { Airstrike = 3 } },
+	Barrage = { Id = 0, Name = "Nuclear Barrage", Price = 99, Grant = { Barrage = 1 } },
+	Hannibal = { Id = 0, Name = "Hannibal Directive", Price = 249, Grant = { Hannibal = 1 } },
+	UraniumCrate = { Id = 0, Name = "Uranium Crate", Price = 25, Desc = "1,000 uranium for nuke skills." },
+	-- Cash packs scale with your progress (worth N of your nuke payouts)
+	CashSmall = { Id = 0, Name = "Cash Pack", Price = 49, CashPayouts = 30 },
+	CashMedium = { Id = 0, Name = "Cash Crate", Price = 199, CashPayouts = 150 },
+	CashLarge = { Id = 0, Name = "Cash Vault", Price = 399, CashPayouts = 400 },
+	Spins3 = { Id = 0, Name = "3 Spins", Price = 39, Spins = 3 },
+	Spins10 = { Id = 0, Name = "10 Spins", Price = 99, Spins = 10 },
+	Revenge = { Id = 0, Name = "Revenge Barrage", Price = 99, Revenge = true },
+	-- Robux upgrade tiers: one product per price. Higher levels use pricier tiers.
+	Upgrade1 = { Id = 0, Name = "Upgrade (Tier 1)", Price = 15, UpgradeTier = 1 },
+	Upgrade2 = { Id = 0, Name = "Upgrade (Tier 2)", Price = 25, UpgradeTier = 2 },
+	Upgrade3 = { Id = 0, Name = "Upgrade (Tier 3)", Price = 45, UpgradeTier = 3 },
+	Upgrade4 = { Id = 0, Name = "Upgrade (Tier 4)", Price = 75, UpgradeTier = 4 },
+	Upgrade5 = { Id = 0, Name = "Upgrade (Tier 5)", Price = 125, UpgradeTier = 5 },
+	Upgrade6 = { Id = 0, Name = "Upgrade (Tier 6)", Price = 199, UpgradeTier = 6 },
+	Upgrade7 = { Id = 0, Name = "Upgrade (Tier 7)", Price = 299, UpgradeTier = 7 },
+	Upgrade8 = { Id = 0, Name = "Upgrade (Tier 8)", Price = 499, UpgradeTier = 8 },
+}
+Config.UpgradeTierCount = 8
+
+-- Which Robux tier an upgrade/skill level costs (rises with level)
+function Config.RobuxTier(maxLevel, level)
+	return math.clamp(1 + math.floor(level / math.max(maxLevel, 1) * Config.UpgradeTierCount), 1, Config.UpgradeTierCount)
+end
+
+function Config.RobuxUpgradePrice(kind, id, level)
+	local info = kind == "Skill" and Config.Skills[id] or Config.Upgrades[id]
+	local tier = Config.RobuxTier(info.Max, level)
+	return Config.Products["Upgrade" .. tier].Price, tier
+end
+
+---------------------------------------------------------------------------
+-- Skins
+---------------------------------------------------------------------------
+Config.Rarities = {
+	Common = Color3.fromRGB(200, 200, 200),
+	Rare = Color3.fromRGB(80, 160, 255),
+	Epic = Color3.fromRGB(190, 90, 255),
+	Legendary = Color3.fromRGB(255, 190, 40),
+}
+
+Config.RocketSkinOrder = { "Classic", "Toxic", "Frost", "Inferno", "Galaxy", "Golden", "Void" }
+Config.RocketSkins = {
+	Classic = { Name = "Classic", Rarity = "Common", Body = Color3.fromRGB(230, 230, 235), Trail = Color3.fromRGB(255, 150, 40), Blast = Color3.fromRGB(255, 210, 100), Cloud = Color3.fromRGB(150, 130, 115) },
+	Toxic = { Name = "Toxic", Rarity = "Rare", Body = Color3.fromRGB(90, 200, 60), Trail = Color3.fromRGB(150, 255, 60), Blast = Color3.fromRGB(170, 255, 80), Cloud = Color3.fromRGB(80, 150, 50), CashPrice = 25000 },
+	Frost = { Name = "Frost", Rarity = "Rare", Body = Color3.fromRGB(200, 235, 255), Trail = Color3.fromRGB(120, 200, 255), Blast = Color3.fromRGB(190, 240, 255), Cloud = Color3.fromRGB(160, 200, 230), CashPrice = 25000 },
+	Inferno = { Name = "Inferno", Rarity = "Epic", Body = Color3.fromRGB(180, 40, 30), Trail = Color3.fromRGB(255, 80, 20), Blast = Color3.fromRGB(255, 90, 40), Cloud = Color3.fromRGB(120, 40, 30), CashPrice = 150000 },
+	Galaxy = { Name = "Galaxy", Rarity = "Epic", Body = Color3.fromRGB(70, 30, 140), Trail = Color3.fromRGB(200, 90, 255), Blast = Color3.fromRGB(220, 120, 255), Cloud = Color3.fromRGB(110, 60, 170), CashPrice = 150000 },
+	Golden = { Name = "Golden", Rarity = "Legendary", Body = Color3.fromRGB(240, 190, 50), Trail = Color3.fromRGB(255, 230, 120), Blast = Color3.fromRGB(255, 230, 140), Cloud = Color3.fromRGB(230, 180, 80) },
+	Void = { Name = "Void", Rarity = "Legendary", Body = Color3.fromRGB(20, 20, 25), Trail = Color3.fromRGB(150, 60, 255), Blast = Color3.fromRGB(40, 0, 80), Cloud = Color3.fromRGB(25, 10, 40) },
+}
+
+Config.CountrySkinOrder = { "Grassland", "Desert", "Arctic", "Volcano", "NeonCity" }
+Config.CountrySkins = {
+	Grassland = { Name = "Grassland", Rarity = "Common", Ground = Color3.fromRGB(110, 160, 80), Material = Enum.Material.Grass, Buildings = { Color3.fromRGB(220, 220, 210), Color3.fromRGB(190, 200, 215), Color3.fromRGB(230, 205, 160), Color3.fromRGB(170, 175, 185) }, BuildingMaterial = Enum.Material.SmoothPlastic },
+	Desert = { Name = "Desert", Rarity = "Rare", Ground = Color3.fromRGB(220, 190, 130), Material = Enum.Material.Sand, Buildings = { Color3.fromRGB(200, 160, 110), Color3.fromRGB(230, 200, 150), Color3.fromRGB(180, 130, 90) }, BuildingMaterial = Enum.Material.Sandstone, CashPrice = 40000 },
+	Arctic = { Name = "Arctic", Rarity = "Rare", Ground = Color3.fromRGB(235, 245, 255), Material = Enum.Material.Snow, Buildings = { Color3.fromRGB(170, 200, 230), Color3.fromRGB(210, 230, 250), Color3.fromRGB(130, 160, 200) }, BuildingMaterial = Enum.Material.Ice, CashPrice = 40000 },
+	Volcano = { Name = "Volcano", Rarity = "Epic", Ground = Color3.fromRGB(50, 40, 40), Material = Enum.Material.Basalt, Buildings = { Color3.fromRGB(90, 40, 30), Color3.fromRGB(60, 50, 50), Color3.fromRGB(255, 100, 30) }, BuildingMaterial = Enum.Material.Slate, CashPrice = 200000 },
+	NeonCity = { Name = "Neon City", Rarity = "Legendary", Ground = Color3.fromRGB(20, 20, 35), Material = Enum.Material.SmoothPlastic, Buildings = { Color3.fromRGB(255, 60, 200), Color3.fromRGB(60, 220, 255), Color3.fromRGB(150, 80, 255) }, BuildingMaterial = Enum.Material.Neon },
+}
+
+-- Wheel prizes. Weight = how likely. Duplicate skins turn into gems.
+Config.WheelPrizes = {
+	{ Kind = "Cash", Payouts = 20, Weight = 28, Rarity = "Common" },
+	{ Kind = "Uranium", Amount = 150, Weight = 16, Rarity = "Common" },
+	{ Kind = "Cash", Payouts = 10, Weight = 18, Rarity = "Common" },
+	{ Kind = "Cash", Payouts = 80, Weight = 8, Rarity = "Rare" },
+	{ Kind = "Cash", Payouts = 40, Weight = 5, Rarity = "Rare" },
+	{ Kind = "RocketSkin", Id = "Toxic", Weight = 5 },
+	{ Kind = "RocketSkin", Id = "Frost", Weight = 5 },
+	{ Kind = "CountrySkin", Id = "Desert", Weight = 4 },
+	{ Kind = "CountrySkin", Id = "Arctic", Weight = 4 },
+	{ Kind = "RocketSkin", Id = "Inferno", Weight = 2.5 },
+	{ Kind = "RocketSkin", Id = "Galaxy", Weight = 2.5 },
+	{ Kind = "CountrySkin", Id = "Volcano", Weight = 2 },
+	{ Kind = "Special", Id = "Airstrike", Weight = 2, Rarity = "Epic" },
+	{ Kind = "RocketSkin", Id = "Golden", Weight = 0.8 },
+	{ Kind = "RocketSkin", Id = "Void", Weight = 0.6 },
+	{ Kind = "CountrySkin", Id = "NeonCity", Weight = 0.6 },
+	{ Kind = "Special", Id = "Barrage", Weight = 0.6, Rarity = "Legendary" },
+	{ Kind = "Special", Id = "Hannibal", Weight = 0.15, Rarity = "Legendary" },
+}
+Config.DuplicatePayouts = { Common = 5, Rare = 20, Epic = 50, Legendary = 120 } -- duplicate skin = this many nuke payouts in cash
+
+Config.Codes = {
+	NUKE = { Cash = 500, Uranium = 50 },
+	BOOM = { Specials = { Airstrike = 1 } },
+	HANNIBAL = { Specials = { Hannibal = 1 } },
+	SPIN = { Spins = 2 },
+	CASH = { Cash = 2000 },
+}
+
+---------------------------------------------------------------------------
+-- Save data
+---------------------------------------------------------------------------
+function Config.DefaultData()
+	local upgrades = {}
+	for _, id in ipairs(Config.UpgradeOrder) do
+		upgrades[id] = 0
+	end
+	local skills = {}
+	for _, id in ipairs(Config.SkillOrder) do
+		skills[id] = 0
+	end
+	local specials = {}
+	for _, id in ipairs(Config.SpecialOrder) do
+		specials[id] = 0
+	end
+	return {
+		Cash = Config.StartCash,
+		Uranium = Config.StartUranium,
+		BankStored = 0,
+		Upgrades = upgrades,
+		Skills = skills,
+		Specials = specials,
+		Codes = {},
+		Clan = "",
+		Spins = 0,
+		LastFreeSpin = 0,
+		Weapons = { Rifle = 0 }, -- owned weapons and their upgrade level
+		Loadout = { "Rifle", "" },
+		RocketSkins = { Classic = true },
+		CountrySkins = { Grassland = true },
+		EquippedRocket = "Classic",
+		EquippedCountry = "Grassland",
+		Rebirths = 0,
+		Rank = 1,
+		XP = 0,
+		TotalNukes = 0,
+		LastOnline = 0,
+		Daily = { Streak = 0, LastClaim = 0 },
+		Quests = { Day = 0, List = {} },
+		Tutorial = 1, -- current tutorial step (99 = finished)
+		WarWins = 0,
+		ShipsDowned = 0,
+		Buildings = {}, -- [building id] = { HP, Wrecked } so damage carries over
+		Session = nil, -- { Job, Time } server lock so two servers never overwrite each other
+	}
+end
+
+---------------------------------------------------------------------------
+-- Formulas
+---------------------------------------------------------------------------
+function Config.UpgradeCost(id, level)
+	local u = Config.Upgrades[id]
+	return math.floor(u.BaseCost * (u.Growth ^ level))
+end
+
+function Config.GemCost(id, level)
+	return math.max(2, math.ceil(Config.UpgradeCost(id, level) ^ 0.38 / 2))
+end
+
+function Config.RebirthCost(rebirths)
+	return math.floor(Config.RebirthBaseCost * (Config.RebirthGrowth ^ rebirths))
+end
+
+function Config.Country(data)
+	return Config.Countries[data.Upgrades.CountrySize + 1]
+end
+
+function Config.DrillCount(data)
+	return 1 + data.Upgrades.Drills
+end
+
+function Config.SkillCost(id, level)
+	local s = Config.Skills[id]
+	return math.floor(s.BaseCost * (s.Growth ^ level))
+end
+
+function Config.SkillGemCost(id, level)
+	return math.max(2, math.ceil(Config.SkillCost(id, level) ^ 0.5))
+end
+
+function Config.SkillUnlocked(data, id)
+	for _, need in ipairs(Config.Skills[id].Requires) do
+		if (data.Skills[need[1]] or 0) < need[2] then
+			return false
+		end
+	end
+	return true
+end
+
+function Config.SiloCount(data)
+	return 1 + data.Skills.Salvo
+end
+
+function Config.BlastRadius(data)
+	return 30 + 6 * data.Skills.Radius
+end
+
+function Config.BuildingDamageMultiplier(data)
+	return 1 + 0.25 * data.Skills.Demolition
+end
+
+function Config.FlightTimeMultiplier(data)
+	return 0.9 ^ data.Skills.Speed
+end
+
+function Config.StealthReduction(data)
+	return 0.06 * data.Skills.Stealth
+end
+
+function Config.UraniumPerSecond(data)
+	return Config.DrillCount(data) * (1 + 0.25 * data.Upgrades.DrillSpeed)
+end
+
+function Config.RebirthMultiplier(data)
+	return 1 + Config.RebirthBonus * data.Rebirths
+end
+
+function Config.Multiplier(data)
+	return (1 + 0.5 * data.Skills.Yield) * Config.RebirthMultiplier(data)
+end
+
+function Config.Payout(data)
+	return math.floor(Config.Country(data).Value * Config.PayoutScale * Config.Multiplier(data))
+end
+
+function Config.NukeCost(data)
+	return Config.Country(data).Cost
+end
+
+function Config.Cooldown(data)
+	return Config.BaseCooldown * (0.94 ^ data.Skills.Reload)
+end
+
+function Config.ReactorPerSecond(data)
+	local level = data.Upgrades.Reactor
+	if level <= 0 then
+		return 0
+	end
+	return 4 * level * (1.07 ^ level) * Config.RebirthMultiplier(data)
+end
+
+function Config.BankCapacity(data)
+	return math.max(500, Config.ReactorPerSecond(data) * (120 + 60 * data.Upgrades.Bank))
+end
+
+---------------------------------------------------------------------------
+-- Rank: earn XP by nuking, raiding and shooting airships. Higher ranks
+-- unlock more nuke stations and anti-air turrets.
+---------------------------------------------------------------------------
+Config.XP = { NukePlayer = 25, NukePractice = 10, SpecialHit = 10, Plunder = 60, Airship = 120, Upgrade = 5 }
+Config.RankUpPayouts = 3 -- cash reward per rank reached = this many nuke payouts x rank
+
+function Config.XPToNext(rank)
+	return math.floor(100 * rank ^ 1.6)
+end
+
+function Config.MaxNukeStations(rank)
+	return math.min(5, 1 + math.floor(rank / 5)) -- rank 5: 2, 10: 3, 15: 4, 20: 5
+end
+
+function Config.MaxAATurrets(rank)
+	return math.min(8, 1 + math.floor(rank / 3)) -- rank 3: 2, 6: 3 ... 21: 8
+end
+
+function Config.InterceptChance(data)
+	return math.min(0.09 * data.Upgrades.AATurrets, 0.85)
+end
+
+function Config.RaidDurationFor(data)
+	return Config.RaidDuration + Config.RaidTimePerBoatLevel * data.Upgrades.Boat
+end
+
+function Config.BoatSpeedFor(data)
+	return Config.BoatSpeed * (1 + Config.BoatSpeedPerLevel * data.Upgrades.Boat)
+end
+
+local SUFFIXES = { "", "K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc" }
+
+function Config.Format(n)
+	n = math.floor(n or 0)
+	if n < 1000 then
+		return tostring(n)
+	end
+	local i = 1
+	local value = n
+	while value >= 1000 and i < #SUFFIXES do
+		value = value / 1000
+		i += 1
+	end
+	if value >= 100 then
+		return string.format("%d%s", math.floor(value), SUFFIXES[i])
+	end
+	return string.format("%.1f%s", math.floor(value * 10) / 10, SUFFIXES[i])
+end
+
+---------------------------------------------------------------------------
+-- Daily login rewards (7-day streak). "Payouts" = that many nuke payouts in cash
+---------------------------------------------------------------------------
+Config.DailyCooldown = 20 * 3600 -- can claim again after 20h
+Config.DailyStreakBreak = 48 * 3600 -- streak resets if you miss more than 48h
+Config.DailyRewards = {
+	{ Payouts = 10, Text = "Cash" },
+	{ Uranium = 250, Text = "Uranium" },
+	{ Payouts = 25, Text = "Cash" },
+	{ Spins = 1, Text = "1 Spin" },
+	{ Payouts = 50, Uranium = 500, Text = "Cash + Uranium" },
+	{ Uranium = 1500, Text = "Big Uranium" },
+	{ Payouts = 150, Spins = 2, Text = "JACKPOT" },
+}
+
+---------------------------------------------------------------------------
+-- Daily quests: 3 picked each day (UTC), reset at midnight UTC
+---------------------------------------------------------------------------
+Config.QuestsPerDay = 3
+Config.Quests = {
+	Nukes = { Text = "Land %d nukes", Goals = { 15, 30, 60 } },
+	PlayerHits = { Text = "Nuke other players %d times", Goals = { 5, 12, 25 } },
+	Ships = { Text = "Help shoot down %d airships", Goals = { 1, 2, 3 } },
+	Collect = { Text = "Collect from your Reactor %d times", Goals = { 3, 6, 10 } },
+	Upgrades = { Text = "Buy %d upgrades", Goals = { 3, 6, 12 } },
+	Skills = { Text = "Buy %d nuke skills", Goals = { 1, 2, 3 } },
+	Plunder = { Text = "Plunder %d vaults on raids", Goals = { 1, 3, 6 } },
+}
+Config.QuestOrder = { "Nukes", "PlayerHits", "Ships", "Collect", "Upgrades", "Skills", "Plunder" }
+Config.QuestRewardPayouts = { 8, 20, 45 } -- by difficulty
+Config.QuestRewardUranium = { 100, 250, 600 }
+
+---------------------------------------------------------------------------
+-- Tutorial for new players
+---------------------------------------------------------------------------
+Config.Tutorial = {
+	{ Quest = "Nukes", Text = "Press LAUNCH and pick the Practice Island to fire your first nuke!" },
+	{ Quest = "ReactorUpgrade", Text = "Follow the arrow to the Reactor station and press E to upgrade it. It makes cash!" },
+	{ Quest = "Collect", Text = "Your Reactor is filling up. Go to the yellow COLLECT pad and hold E!" },
+	{ Quest = "Skills", Text = "Open SKILLS and spend uranium on your first nuke skill." },
+	{ Quest = "PlayerHits", Text = "Last step: LAUNCH at another player's country to earn more!" },
+}
+Config.TutorialRewardPayouts = 3
+
+---------------------------------------------------------------------------
+-- War mode: challenge a player; both sides score for a few minutes
+---------------------------------------------------------------------------
+Config.War = {
+	Duration = 300, -- seconds
+	InviteTimeout = 30,
+	Cooldown = 120, -- between declarations
+	MinRank = 2,
+	PayoutMultiplier = 2, -- nukes on your war enemy pay double
+	Score = { NukeHit = 1, Wreck = 3, Plunder = 2, ShootDown = 1 },
+	PrizePayouts = 60, -- winner's prize in nuke payouts
+	PrizeUranium = 800,
+	LoserPayouts = 10, -- consolation for taking part
+}
+
+---------------------------------------------------------------------------
+-- Leaderboards (global, OrderedDataStore)
+---------------------------------------------------------------------------
+Config.LeaderboardKey = "NukeACountry_LB_v1"
+Config.LeaderboardRefresh = 120 -- seconds
+Config.LeaderboardSize = 10
+
+return Config
