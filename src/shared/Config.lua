@@ -99,6 +99,7 @@ Config.Countries = {
 ---------------------------------------------------------------------------
 Config.UpgradeOrder = {
 	"CountrySize",
+	"NukePad",
 	"Expansion",
 	"Reactor",
 	"Bank",
@@ -113,6 +114,7 @@ Config.UpgradeOrder = {
 -- Costs grow ~75% a level (Reactor Lv 40 is ~700B), income grows almost as fast.
 Config.Upgrades = {
 	CountrySize = { Name = "Country Tier", Desc = "Grow your country's city: bigger nuke payouts.", Max = 9, BaseCost = 5000, Growth = 200 },
+	NukePad = { Name = "Nuke Level", Desc = "Tougher nukes: harder for anti-air to shoot down, +3% cash each.", Max = 100, BaseCost = 500, Growth = 1.62, Rebirth = true },
 	Expansion = { Name = "Island Expansion", Desc = "Buy another island next to yours (+10% cash). Move buildings onto it!", Max = 3, BaseCost = 1e7, Growth = 1000 },
 	Reactor = { Name = "Reactor", Desc = "Makes cash every second. Collect it at the Reactor.", Max = 100, BaseCost = 130, Growth = 1.75, Rebirth = true },
 	Bank = { Name = "Reactor Storage", Desc = "Reactor holds +1 minute of cash before you collect.", Max = 20, BaseCost = 1000, Growth = 3.5 },
@@ -128,7 +130,7 @@ Config.Upgrades = {
 
 -- Which building's pads sell which upgrades
 Config.BuildingUpgrades = {
-	Launch = { "CountrySize", "Expansion" },
+	Launch = { "CountrySize", "NukePad", "Expansion" },
 	Reactor = { "Reactor" },
 	Bank = { "Bank" },
 	AirDefense = { "AATurrets", "TurretPower" },
@@ -157,7 +159,7 @@ Config.Skills = {
 	Reload = { Name = "Reload Speed", Desc = "Launch 6% faster.", Max = 15, BaseCost = 40, Growth = 1.5, Grid = Vector2.new(2, 2), Requires = { { "Yield", 1 } } },
 	Salvo = { Name = "Salvo", Desc = "+1 nuke per launch (up to 5).", Max = 4, BaseCost = 300, Growth = 3, Grid = Vector2.new(2, 3), Requires = { { "Reload", 3 } } },
 	Speed = { Name = "Missile Speed", Desc = "Nukes fly 10% faster.", Max = 10, BaseCost = 80, Growth = 1.55, Grid = Vector2.new(2, 4), Requires = { { "Salvo", 1 } } },
-	Stealth = { Name = "Stealth Coating", Desc = "-6% enemy anti-air hit chance.", Max = 10, BaseCost = 120, Growth = 1.6, Grid = Vector2.new(3, 2), Requires = { { "Yield", 3 } } },
+	Stealth = { Name = "Stealth Coating", Desc = "+2 Nuke Level each: harder to shoot down.", Max = 10, BaseCost = 120, Growth = 1.6, Grid = Vector2.new(3, 2), Requires = { { "Yield", 3 } } },
 	AutoLaunch = { Name = "Auto-Launcher", Desc = "Fires for you, even AFK. Kept after rebirth.", Max = 1, BaseCost = 800, Growth = 1, Grid = Vector2.new(3, 3), Requires = { { "Reload", 5 } } },
 }
 
@@ -629,7 +631,7 @@ Config.ExpansionDistance = 250 -- from your island's centre
 Config.ExpansionBonus = 0.1 -- +10% cash each
 
 function Config.Multiplier(data)
-	return (1 + 0.5 * data.Skills.Yield) * Config.RebirthMultiplier(data) * (1 + Config.ExpansionBonus * (data.Upgrades.Expansion or 0))
+	return (1 + 0.5 * data.Skills.Yield) * Config.RebirthMultiplier(data) * (1 + Config.ExpansionBonus * (data.Upgrades.Expansion or 0)) * (1 + 0.03 * (data.Upgrades.NukePad or 0))
 end
 
 -- Reactor cash per second before multipliers
@@ -687,6 +689,24 @@ function Config.InterceptChance(data)
 	end
 	local turret = Config.TurretTypes[data.EquippedTurret] or Config.TurretTypes.Bulwark
 	return math.min(0.09 * data.Upgrades.AATurrets + 0.004 * (data.Upgrades.TurretPower or 0) + turret.Intercept, 0.9)
+end
+
+-- Nuke level vs anti-air level: a stronger nuke is harder to shoot down,
+-- stronger anti-air hits more often. Each 25 levels of difference doubles or
+-- halves the chance (between x0.25 and x2.5), capped at 90%.
+function Config.NukeLevel(data)
+	return (data.Upgrades.NukePad or 0) + 2 * (data.Skills.Stealth or 0)
+end
+function Config.AntiAirLevel(data)
+	return (data.Upgrades.TurretPower or 0) + 10 * (data.Upgrades.AATurrets or 0)
+end
+function Config.InterceptChanceVs(attackerData, victimData)
+	local base = Config.InterceptChance(victimData)
+	if base <= 0 then
+		return 0
+	end
+	local factor = math.clamp(2 ^ ((Config.AntiAirLevel(victimData) - Config.NukeLevel(attackerData)) / 25), 0.25, 2.5)
+	return math.min(base * factor, 0.9)
 end
 
 -- Which model design to show: a new one every `perTier` levels, up to `maxTier`

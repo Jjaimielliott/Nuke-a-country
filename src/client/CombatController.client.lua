@@ -555,6 +555,38 @@ UserInputService.InputEnded:Connect(function(input)
 	end
 end)
 
+-- Slide + sprint buttons, always on screen (RIVALS-style movement)
+do
+	local moveGui = make("ScreenGui", { Name = "MoveButtons", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 4 }, player:WaitForChild("PlayerGui"))
+	local function moveButton(label, position, color)
+		local b = make("TextButton", {
+			AnchorPoint = Vector2.new(1, 1),
+			Position = position,
+			Size = UDim2.fromOffset(110, 44),
+			BackgroundColor3 = color,
+			BackgroundTransparency = 0.25,
+			Font = Enum.Font.GothamBlack,
+			TextScaled = true,
+			TextColor3 = Color3.new(1, 1, 1),
+			Text = label,
+		}, moveGui)
+		make("UICorner", { CornerRadius = UDim.new(0, 10) }, b)
+		make("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6) }, b)
+		return b
+	end
+	local slideButton = moveButton("SLIDE (C)", UDim2.new(1, -16, 1, -110), Color3.fromRGB(60, 120, 200))
+	local sprintButton = moveButton("SPRINT (⇧)", UDim2.new(1, -16, 1, -60), Color3.fromRGB(60, 160, 90))
+	slideButton.Activated:Connect(trySlide)
+	sprintButton.Activated:Connect(function()
+		sprinting = not sprinting
+		sprintButton.BackgroundTransparency = sprinting and 0 or 0.25
+	end)
+	-- hide them in raids on phones (the raid HUD has its own big buttons)
+	RunService.RenderStepped:Connect(function()
+		moveGui.Enabled = not (combat and UserInputService.TouchEnabled)
+	end)
+end
+
 if touchButtons.Fire then
 	touchButtons.Fire.MouseButton1Down:Connect(function()
 		firing = true

@@ -896,7 +896,7 @@ local function rebuildLaunch(plot, data)
 		if not L.buildingModel("LaunchPad", p, b.Folder, L.METAL) then
 			box(b.Folder, Vector3.new(16, 1.5, 16), p + Vector3.new(0, 0.75, 0), Color3.fromRGB(40, 42, 48), Enum.Material.DiamondPlate)
 		end
-		local light = box(b.Folder, Vector3.new(16.4, 0.4, 16.4), p + Vector3.new(0, 1.4, 0), Color3.fromRGB(255, 60, 60), Enum.Material.Neon, { CanCollide = false })
+		local light = box(b.Folder, Vector3.new(4, 0.2, 4), p + Vector3.new(0, 1.55, 6.2), Color3.fromRGB(255, 60, 60), Enum.Material.Neon, { CanCollide = false })
 		local rocket = buildRocketModel(b.Folder, p + Vector3.new(0, 1.5, 0), skin)
 		table.insert(plot.Pads, { Top = p + Vector3.new(0, 20, 0), Light = light, Rocket = rocket })
 	end
@@ -1679,7 +1679,23 @@ local function buildUpgradePads(plot)
 		for i, id in ipairs(upgradeIds) do
 			local base = L.at(plot, buildingId, anchor) + Vector3.new((i - 1) * 13, 0, 0)
 			local station = box(plot.Folder, Vector3.new(6, 2.5, 6), base + Vector3.new(3, 1.25, 0), Color3.fromRGB(55, 58, 66), Enum.Material.DiamondPlate)
-			box(plot.Folder, Vector3.new(5, 0.3, 5), base + Vector3.new(3, 2.65, 0), Color3.fromRGB(90, 220, 120), Enum.Material.Neon, { CanCollide = false })
+			box(plot.Folder, Vector3.new(2.5, 0.2, 2.5), base + Vector3.new(3, 2.6, 0), Color3.fromRGB(90, 220, 120), Enum.Material.Neon, { CanCollide = false })
+			-- Halo-style requisition terminal (Blender) standing on the station
+			local terminal = assembleModel({ "Terminal_Body", "Terminal_Trim", "Terminal_Dark", "Terminal_Glow" }, CFrame.new(base + Vector3.new(3, 0, 0)), plot.Folder, "bottom")
+			if terminal then
+				paintBySuffix(terminal, {
+					Body = { Color3.fromRGB(205, 208, 212), Enum.Material.Metal },
+					Trim = { Color3.fromRGB(70, 74, 80), Enum.Material.Metal },
+					Dark = { Color3.fromRGB(35, 37, 42), Enum.Material.Metal },
+					Glow = { Color3.fromRGB(255, 200, 40), Enum.Material.Neon },
+				})
+				station.Transparency = 1
+				for _, child in ipairs(plot.Folder:GetChildren()) do
+					if child:IsA("BasePart") and child.Material == Enum.Material.Neon and (child.Position - (base + Vector3.new(3, 2.6, 0))).Magnitude < 0.1 then
+						child.Transparency = 1
+					end
+				end
+			end
 			local prompts = {}
 			-- Robux option: a purple button you click with the mouse
 			local robuxButton = box(plot.Folder, Vector3.new(4, 1.2, 4), base + Vector3.new(9, 0.6, 0), Color3.fromRGB(0, 170, 90), Enum.Material.Neon)
@@ -2153,6 +2169,41 @@ local function turretFire(victimPlot, position)
 	Debris:AddItem(tracerPart, 0.15)
 end
 
+-- Anti-air turrets fire interceptor rockets at incoming nukes. `hits` = this one
+-- takes the nuke down; misses fly past and pop in the air.
+function L.interceptor(victimPlot, target, hits)
+	local turrets = victimPlot.Turrets
+	if #turrets == 0 then
+		return
+	end
+	local head = turrets[math.random(1, #turrets)]
+	if not head.Parent then
+		return
+	end
+	local from = head.Position
+	local aim = hits and target or (target + Vector3.new(math.random(-25, 25), math.random(-10, 20), math.random(-25, 25)))
+	head.CFrame = CFrame.lookAt(from, aim)
+	local rocket = make("Part", {
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		CastShadow = false,
+		Size = Vector3.new(0.6, 0.6, 3),
+		CFrame = CFrame.lookAt(from, aim),
+		Color = victimPlot.TurretTracer or Color3.fromRGB(255, 235, 120),
+		Material = Enum.Material.Neon,
+	}, worldFolder)
+	make("Fire", { Size = 2, Heat = 0, Color = Color3.fromRGB(255, 170, 60) }, rocket)
+	local flight = math.clamp((aim - from).Magnitude / 500, 0.2, 0.6)
+	local tween = TweenService:Create(rocket, TweenInfo.new(flight, Enum.EasingStyle.Linear), { CFrame = CFrame.lookAt(aim, aim + (aim - from).Unit) })
+	tween.Completed:Connect(function()
+		smallBlast(aim, hits and 14 or 6, Color3.fromRGB(255, 200, 120))
+		rocket:Destroy()
+	end)
+	tween:Play()
+end
+
 ---------------------------------------------------------------------------
 -- Projectiles. They return true if they hit, false if shot down.
 ---------------------------------------------------------------------------
@@ -2200,9 +2251,14 @@ local function flyArc(opts)
 		interceptAt = 0.6 + math.random() * 0.25
 	end
 	local startTime = os.clock()
+	local nextVolley = 0.3 -- anti-air starts firing once the nuke is on its way down
 
 	while true do
 		local a = math.min((os.clock() - startTime) / opts.Duration, 1)
+		if opts.Victim and opts.Victim.Folder.Parent and a >= nextVolley and a < 0.97 and not (interceptAt and a >= interceptAt) then
+			nextVolley = a + 0.1
+			L.interceptor(opts.Victim, bezier(from, mid, to, math.min(a + 0.05, 1)), false)
+		end
 		if opts.Follow and opts.Follow.Parent then
 			to = opts.Follow.Position -- homing (airships move)
 		end
@@ -2220,6 +2276,7 @@ local function flyArc(opts)
 		if (interceptAt and a >= interceptAt and opts.Victim.Folder.Parent) or shotDown then
 			if not shotDown then
 				turretFire(opts.Victim, pos)
+				L.interceptor(opts.Victim, pos, true)
 			end
 			smallBlast(pos, 20)
 			missile:Destroy()
@@ -2418,7 +2475,7 @@ local function fireNuke(player, from, targetPlot, payout, cam, rider)
 		control.Attacker = player
 		local victimData = playerData[victim]
 		if victimData and isWorking(targetPlot, "AirDefense") then
-			chance = math.max(0, Config.InterceptChance(victimData) - Config.StealthReduction(data))
+			chance = Config.InterceptChanceVs(data, victimData)
 		end
 		fire(R.IncomingRemote, victim, control.Id, displayName(player), duration * Config.ShootDownWindow)
 	end
@@ -2573,7 +2630,7 @@ local function runStrike(player, id, targetPlot)
 	local perHit = math.floor(payoutFor(player) * spec.SelfPayout / spec.Hits)
 	local victim = targetPlot.Owner ~= player and targetPlot.Owner or nil
 	local victimData = victim and playerData[victim]
-	local chance = (victimData and isWorking(targetPlot, "AirDefense")) and Config.InterceptChance(victimData) or 0
+	local chance = (victimData and isWorking(targetPlot, "AirDefense")) and Config.InterceptChanceVs(data, victimData) or 0
 	if victim then
 		fire(R.Notify, victim, "⚠ INCOMING! " .. displayName(player) .. " launched a " .. spec.Name .. " at you!")
 	end
@@ -2630,7 +2687,7 @@ local function runHannibal(player)
 				local from = plot.Pads[1].Top
 				local distance = (otherPlot.CountryCenter - from).Magnitude
 				local otherData = playerData[other]
-				local chance = (otherData and isWorking(otherPlot, "AirDefense")) and Config.InterceptChance(otherData) or 0
+				local chance = (otherData and isWorking(otherPlot, "AirDefense")) and Config.InterceptChanceVs(data, otherData) or 0
 				local hitAt = cityPoint(otherPlot)
 				local hit = flyArc({
 					From = from,
@@ -3080,6 +3137,70 @@ local function equippedWeapon(player)
 end
 
 -- Shows the equipped weapon in the character's right hand (or removes it)
+-- Arm poses while holding a weapon (R15): both arms raised to hold it forward.
+-- C0 changes replicate, so everyone sees the pose on top of the walk animation.
+local baseC0 = setmetatable({}, { __mode = "k" })
+function L.holdPose(character, mode)
+	local function motor(partName, motorName)
+		local part = character and character:FindFirstChild(partName)
+		local m = part and part:FindFirstChild(motorName)
+		if m and m:IsA("Motor6D") then
+			baseC0[m] = baseC0[m] or m.C0
+			return m
+		end
+		return nil
+	end
+	local right = motor("RightUpperArm", "RightShoulder")
+	local left = motor("LeftUpperArm", "LeftShoulder")
+	local elbow = motor("LeftLowerArm", "LeftElbow")
+	if not right then
+		return
+	end
+	if mode == "Gun" then
+		right.C0 = baseC0[right] * CFrame.Angles(math.rad(88), 0, 0)
+		if left then
+			left.C0 = baseC0[left] * CFrame.Angles(0, math.rad(-38), 0) * CFrame.Angles(math.rad(80), 0, 0)
+		end
+		if elbow then
+			elbow.C0 = baseC0[elbow] * CFrame.Angles(math.rad(20), 0, 0)
+		end
+	elseif mode == "Melee" then
+		right.C0 = baseC0[right] * CFrame.Angles(math.rad(70), 0, math.rad(-10))
+		if left then
+			left.C0 = baseC0[left]
+		end
+		if elbow then
+			elbow.C0 = baseC0[elbow]
+		end
+	else
+		for _, m in ipairs({ right, left, elbow }) do
+			if m then
+				m.C0 = baseC0[m]
+			end
+		end
+	end
+end
+
+-- A sword swing: the right arm sweeps over and down, then back to the hold pose
+function L.swingPose(character)
+	local part = character and character:FindFirstChild("RightUpperArm")
+	local right = part and part:FindFirstChild("RightShoulder")
+	if not right or not baseC0[right] then
+		return
+	end
+	local base = baseC0[right]
+	local up = TweenService:Create(right, TweenInfo.new(0.08), { C0 = base * CFrame.Angles(math.rad(150), 0, math.rad(-25)) })
+	local down = TweenService:Create(right, TweenInfo.new(0.12, Enum.EasingStyle.Quad), { C0 = base * CFrame.Angles(math.rad(20), 0, math.rad(25)) })
+	local back = TweenService:Create(right, TweenInfo.new(0.2), { C0 = base * CFrame.Angles(math.rad(70), 0, math.rad(-10)) })
+	up.Completed:Connect(function()
+		down:Play()
+	end)
+	down.Completed:Connect(function()
+		back:Play()
+	end)
+	up:Play()
+end
+
 local function showHeldWeapon(player, id)
 	local held = heldWeapon[player]
 	if held and held.Id == id and held.Model.Parent then
@@ -3090,6 +3211,9 @@ local function showHeldWeapon(player, id)
 		heldWeapon[player] = nil
 	end
 	local character = player.Character
+	if not id and character then
+		L.holdPose(character, nil)
+	end
 	local hand = character and (character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm"))
 	local weapon = id and Config.Weapons[id]
 	if not hand or not weapon then
@@ -3108,9 +3232,14 @@ local function showHeldWeapon(player, id)
 		Dark = { weapon.Dark, Enum.Material.Metal },
 		Glow = { weapon.Glow, Enum.Material.Neon },
 	})
-	-- grip sits in the hand, barrel / blade points forward
-	local _, size = model:GetBoundingBox()
-	model:PivotTo(hand.CFrame * CFrame.new(0, -hand.Size.Y / 2 - 0.2, -size.Z * 0.3))
+	-- grip sits in the hand: barrel / blade along the arm (forward once the arm is
+	-- raised), the gun's top facing up, its body a bit ahead of and above the fist
+	local bbCF, size = model:GetBoundingBox()
+	local grip = hand.CFrame
+		* CFrame.new(0, -hand.Size.Y / 2 - 0.1, 0)
+		* CFrame.Angles(math.rad(-90), 0, 0)
+		* CFrame.new(0, size.Y * 0.2, -size.Z * (weapon.Melee and 0.42 or 0.18))
+	model:PivotTo(grip * bbCF:ToObjectSpace(model:GetPivot()))
 	for _, part in ipairs(model:GetDescendants()) do
 		if part:IsA("BasePart") then
 			part.Anchored = false
@@ -3123,6 +3252,7 @@ local function showHeldWeapon(player, id)
 	end
 	model.Parent = character
 	heldWeapon[player] = { Id = id, Model = model }
+	L.holdPose(character, weapon.Melee and "Melee" or "Gun")
 end
 
 -- A sword swing: a quick glowing arc in front of the player
@@ -3232,6 +3362,7 @@ R.FireRemote.OnServerEvent:Connect(function(player, origin, direction)
 			hitResult(result, result and result.Position)
 		end
 		slashEffect(origin, forward, weapon.Range, weapon.Glow)
+		L.swingPose(character)
 	else
 		local function volley()
 			for _ = 1, weapon.Pellets do
@@ -4078,10 +4209,7 @@ function L.setupPlot(player, plot, data)
 
 	plot.LaunchPrompt.Triggered:Connect(function(who)
 		if who == player then
-			local ok, message = launch(player)
-			if not ok and message then
-				fire(R.Notify, player, message)
-			end
+			fire(R.OpenPickerRemote, player, "Launch") -- the target menu, then the aim screen
 		end
 	end)
 	for id, prompt in pairs(plot.PlunderPrompts) do

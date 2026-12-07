@@ -202,6 +202,60 @@ local function makeRow(parent, order, buttonCount)
 	return row, title, desc, buttons[1], buttons[2]
 end
 
+-- A small 3D preview of a Blender model inside a shop row (weapons, turrets, skins).
+-- names = mesh names in ReplicatedStorage > Models; looks = { Suffix = { Color, Material } }
+local function addPreview(row, title, desc, names, looks, rightOffset)
+	local folder = ReplicatedStorage:FindFirstChild("Models")
+	if not folder then
+		return
+	end
+	local model = Instance.new("Model")
+	for _, name in ipairs(names) do
+		local template = folder:FindFirstChild(name, true)
+		if template and template:IsA("BasePart") then
+			local part = template:Clone()
+			for _, child in ipairs(part:GetChildren()) do
+				if child:IsA("SurfaceAppearance") then
+					child:Destroy()
+				end
+			end
+			part.Anchored = true
+			local suffix = string.match(name, "_([%a]+)%d*$")
+			local look = looks and suffix and looks[suffix]
+			if look then
+				part.Color = look[1]
+				part.Material = look[2] or part.Material
+			end
+			part.Parent = model
+		end
+	end
+	if #model:GetChildren() == 0 then
+		model:Destroy()
+		return
+	end
+	local viewport = make("ViewportFrame", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -rightOffset, 0.5, 0),
+		Size = UDim2.fromOffset(110, 66),
+		BackgroundColor3 = Color3.fromRGB(26, 28, 38),
+		BackgroundTransparency = 0.2,
+		Ambient = Color3.fromRGB(170, 170, 185),
+		LightColor = Color3.fromRGB(255, 255, 255),
+		LightDirection = Vector3.new(-1, -1.5, -0.5),
+	}, row)
+	corner(viewport, 8)
+	model.Parent = viewport
+	local cf, size = model:GetBoundingBox()
+	local camera = Instance.new("Camera")
+	camera.FieldOfView = 30
+	camera.Parent = viewport
+	viewport.CurrentCamera = camera
+	local distance = size.Magnitude * 1.9
+	camera.CFrame = CFrame.lookAt(cf.Position + Vector3.new(distance * 0.85, distance * 0.3, -distance * 0.35), cf.Position)
+	title.Size = title.Size - UDim2.fromOffset(120, 0)
+	desc.Size = desc.Size - UDim2.fromOffset(120, 0)
+end
+
 local gui = make("ScreenGui", {
 	Name = "NukeHUD",
 	ResetOnSpawn = false,
@@ -451,7 +505,14 @@ local weaponsList = list(pages.WEAPONS, UDim2.fromOffset(14, 0), UDim2.new(1, -2
 local weaponRows = {}
 for order, id in ipairs(Config.WeaponOrder) do
 	local weapon = Config.Weapons[id]
-	local _, title, desc, actionButton, slotButton = makeRow(weaponsList, order, 2)
+	local weaponRow, title, desc, actionButton, slotButton = makeRow(weaponsList, order, 2)
+	local wp = "Weapon_" .. id .. "_"
+	addPreview(weaponRow, title, desc, { wp .. "Body", wp .. "Trim", wp .. "Dark", wp .. "Glow" }, {
+		Body = { weapon.Body, Enum.Material.Metal },
+		Trim = { weapon.Trim, Enum.Material.Metal },
+		Dark = { weapon.Dark, Enum.Material.Metal },
+		Glow = { weapon.Glow, Enum.Material.Neon },
+	}, 275)
 	weaponRows[id] = { Title = title, Desc = desc, Action = actionButton, Slot = slotButton }
 	actionButton.Activated:Connect(function()
 		local owned = state and state.Weapons and state.Weapons[id]
@@ -480,6 +541,16 @@ local turretRows = {}
 for order, id in ipairs(Config.TurretTypeOrder) do
 	local info = Config.TurretTypes[id]
 	local row, title, desc, actionButton = makeRow(turretList, order, 1)
+	local tp = id .. "_T1_"
+	addPreview(row, title, desc, { tp .. "Base", tp .. "BaseTrim", tp .. "BaseGlow", tp .. "Head", tp .. "HeadTrim", tp .. "Gun", tp .. "Glow" }, {
+		Base = { info.Armor, Enum.Material.Metal },
+		Head = { info.Armor, Enum.Material.Metal },
+		BaseTrim = { Config.TierTrim[1], Enum.Material.Metal },
+		HeadTrim = { Config.TierTrim[1], Enum.Material.Metal },
+		Gun = { Color3.fromRGB(35, 36, 40), Enum.Material.Metal },
+		Glow = { info.Glow, Enum.Material.Neon },
+		BaseGlow = { info.Glow, Enum.Material.Neon },
+	}, 165)
 	title.Text = info.Name
 	title.TextColor3 = info.Glow
 	desc.Text = string.format("%s  +%d%% shoot-down", info.Desc, math.floor(info.Intercept * 100 + 0.5))
@@ -544,6 +615,23 @@ local function addSkinRows(kind, order, skins, startOrder)
 	for i, id in ipairs(order) do
 		local skin = skins[id]
 		local row, title, desc, actionButton = makeRow(skinsList, startOrder + i, 1)
+		if kind == "Rocket" and skin.Shape then
+			local rp = "RocketSkin_" .. skin.Shape .. "_"
+			addPreview(row, title, desc, { rp .. "Body", rp .. "Accent", rp .. "Dark", rp .. "Glow" }, {
+				Body = { skin.Body, Enum.Material.Metal },
+				Accent = { skin.Trail, Enum.Material.Metal },
+				Dark = { Color3.fromRGB(30, 30, 34), Enum.Material.Metal },
+				Glow = { skin.Trail, Enum.Material.Neon },
+			}, 210)
+		elseif kind == "Jet" and id ~= "Classic" then
+			local jp = "Jet_" .. id .. "_"
+			addPreview(row, title, desc, { jp .. "Body", jp .. "Trim", jp .. "Dark", jp .. "Glow" }, {
+				Body = { skin.Body, Enum.Material.Metal },
+				Trim = { skin.Trail, Enum.Material.Metal },
+				Dark = { Color3.fromRGB(25, 26, 30), Enum.Material.Glass },
+				Glow = { skin.Glow, Enum.Material.Neon },
+			}, 210)
+		end
 		local swatch = make("Frame", {
 			AnchorPoint = Vector2.new(1, 0.5),
 			Position = UDim2.new(1, -160, 0.5, 0),
@@ -1193,6 +1281,10 @@ R.OpenPickerRemote.OnClientEvent:Connect(function(mode)
 	if mode == "Skills" then
 		openWindow("Skills")
 		refreshSkills()
+	elseif mode == "Launch" then
+		if R.OpenLaunchMenu then
+			R.OpenLaunchMenu()
+		end
 	else
 		openPicker(mode)
 	end
@@ -1764,6 +1856,7 @@ local function tryLaunch()
 	end
 end
 launchButton.Activated:Connect(tryLaunch)
+R.OpenLaunchMenu = tryLaunch -- the silo's prompt opens the same menu
 UserInputService.InputBegan:Connect(function(input, processed)
 	if not processed and input.KeyCode == Enum.KeyCode.F and not player:GetAttribute("Combat") then
 		tryLaunch()
@@ -2094,9 +2187,9 @@ local guideBeam = make("Beam", {
 	Color = ColorSequence.new(LIME),
 	LightEmission = 1,
 	FaceCamera = true,
-	Width0 = 1.2,
-	Width1 = 1.2,
-	Transparency = NumberSequence.new(0.2),
+	Width0 = 0.35,
+	Width1 = 0.35,
+	Transparency = NumberSequence.new(0.45),
 	Segments = 20,
 	CurveSize0 = 0,
 })
