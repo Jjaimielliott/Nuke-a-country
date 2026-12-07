@@ -1681,7 +1681,7 @@ local function refresh()
 	end
 	cashLabel.Text = "$" .. Config.Format(state.Cash)
 	rankFill.Size = UDim2.fromScale(math.clamp(state.XP / math.max(state.XPToNext, 1), 0, 1), 1)
-	rankLabel.Text = string.format("RANK %d  •  %s / %s XP  •  %d nuke station%s, %d AA slots", state.Rank, Config.Format(state.XP), Config.Format(state.XPToNext), state.MaxStations, state.MaxStations == 1 and "" or "s", state.MaxAA)
+	rankLabel.Text = string.format("Lv %d   %s / %s XP", state.Rank, Config.Format(state.XP), Config.Format(state.XPToNext))
 	gemLabel.Text = "+$" .. Config.Format(state.ReactorPS) .. "/s"
 	rateLabel.Text = string.format(
 		"Reactor $%s / $%s  •  x%.1f cash",
@@ -2396,6 +2396,10 @@ do
 	gemLabel.TextXAlignment = Enum.TextXAlignment.Right
 	gemLabel.TextStrokeTransparency = 0.2
 	rateLabel.Visible = false
+	-- Roblox's player list covers the money stack; the TOP window has the leaderboards
+	pcall(function()
+		game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)
+	end)
 	targetLabel.Visible = false
 	defenseLabel.Visible = false
 	buildingLabel.AnchorPoint = Vector2.new(1, 0)

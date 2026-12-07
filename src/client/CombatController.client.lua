@@ -574,8 +574,8 @@ do
 		make("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6) }, b)
 		return b
 	end
-	local slideButton = moveButton("SLIDE (C)", UDim2.new(1, -16, 1, -110), Color3.fromRGB(60, 120, 200))
-	local sprintButton = moveButton("SPRINT (⇧)", UDim2.new(1, -16, 1, -60), Color3.fromRGB(60, 160, 90))
+	local slideButton = moveButton("SLIDE (C)", UDim2.new(1, -16, 1, -134), Color3.fromRGB(60, 120, 200))
+	local sprintButton = moveButton("SPRINT (⇧)", UDim2.new(1, -16, 1, -84), Color3.fromRGB(60, 160, 90))
 	slideButton.Activated:Connect(trySlide)
 	sprintButton.Activated:Connect(function()
 		sprinting = not sprinting
