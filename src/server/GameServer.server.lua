@@ -4551,13 +4551,21 @@ function L.spotFree(plot, rel, radius, skipBuilding)
 	if not fits then
 		return false, "Put it on your base or one of your islands."
 	end
+	-- only the buildings themselves are off-limits (the launch pads too), not their whole move area
 	local defaults = { Launch = L.LAUNCH_SPOT, Reactor = L.REACTOR_SPOT, Bank = L.BANK_SPOT, AirDefense = L.AIR_HQ_SPOT, Barracks = L.BARRACKS_SPOT, Depot = L.DEPOT_SPOT }
-	for other, otherRadius in pairs(L.MOVABLE) do
+	local clear = { Launch = 8, Reactor = 14, Bank = 11, AirDefense = 10, Barracks = 14, Depot = 13 }
+	local blockers = {}
+	for other, otherRadius in pairs(clear) do
 		if other ~= skipBuilding then
-			local otherSpot = defaults[other] + L.off(plot, other)
-			if (rel - Vector3.new(otherSpot.X, 0, otherSpot.Z)).Magnitude < radius + otherRadius then
-				return false, "Too close to your " .. (Config.BuildingNames[other] or other) .. "."
-			end
+			table.insert(blockers, { defaults[other] + L.off(plot, other), otherRadius, Config.BuildingNames[other] or other })
+		end
+	end
+	for _, pad in ipairs(L.PAD_SPOTS) do
+		table.insert(blockers, { pad + L.off(plot, "Launch"), 9, "launch pad" })
+	end
+	for _, b in ipairs(blockers) do
+		if (rel - Vector3.new(b[1].X, 0, b[1].Z)).Magnitude < radius + b[2] then
+			return false, "Too close to your " .. b[3] .. "."
 		end
 	end
 	return true
@@ -4586,7 +4594,7 @@ function L.buildDecor(plot, data, player)
 				local prompt = make("ProximityPrompt", {
 					ActionText = "Pick up (refund)",
 					ObjectText = info.Name,
-					KeyCode = Enum.KeyCode.G,
+					KeyboardKeyCode = Enum.KeyCode.G,
 					HoldDuration = 0.8,
 					MaxActivationDistance = 10,
 					RequiresLineOfSight = false,
@@ -4817,7 +4825,8 @@ function L.applyArmor(player, character)
 					end
 				end
 				piece.Size = piece.Size * scale
-				piece.CFrame = bodyPart.CFrame * CFrame.new(offset * scale)
+				-- the imported meshes face +Z, so turn them round to face the character's front (-Z)
+				piece.CFrame = bodyPart.CFrame * CFrame.new(Vector3.new(-offset.X, offset.Y, offset.Z) * scale) * CFrame.Angles(0, math.pi, 0)
 				local look = looks[role]
 				if look then
 					piece.Color = look[1]
@@ -6405,6 +6414,29 @@ task.spawn(function()
 		end
 	end
 end)
+
+-- Studio-only test hook: ServerStorage.DevHook:Invoke(userId, "Cash", amount) etc.
+if RunService:IsStudio() then
+	local hook = Instance.new("BindableFunction")
+	hook.Name = "DevHook"
+	hook.OnInvoke = function(userId, kind, value)
+		local player = Players:GetPlayerByUserId(userId)
+		local data = player and playerData[player]
+		if not data then
+			return "no player"
+		end
+		if kind == "Cash" then
+			data.Cash += value
+		elseif kind == "Uranium" then
+			data.Uranium += value
+		elseif kind == "Special" then
+			data.Specials[value] = (data.Specials[value] or 0) + 5
+		end
+		refresh(player)
+		return "ok"
+	end
+	hook.Parent = game:GetService("ServerStorage")
+end
 
 ---------------------------------------------------------------------------
 -- Studio demo: fill the other plots with bot countries so you can see
