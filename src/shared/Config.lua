@@ -238,59 +238,59 @@ Config.Weapons = {
 	Ranger = {
 		Name = "Ranger AR", Slot = "Primary", Class = "Auto Rifle", Desc = "Reliable full-auto rifle.",
 		Damage = 14, Pellets = 1, Spread = 0.012, FireRate = 0.11, Range = 450, Cash = 0,
-		Body = rgb(52, 58, 50), Trim = rgb(30, 32, 34), Dark = rgb(22, 22, 24), Glow = rgb(120, 230, 120), Tracer = rgb(255, 230, 150),
+		Body = rgb(232, 234, 238), Trim = rgb(40, 70, 165), Dark = rgb(28, 30, 40), Glow = rgb(230, 50, 50), Tracer = rgb(255, 230, 150),
 	},
 	Thornback = {
 		Name = "Thornback", Slot = "Primary", Class = "Hand Cannon", Desc = "Heavy revolver. Huge hits, slow fire.",
 		Damage = 46, Pellets = 1, Spread = 0.004, FireRate = 0.55, Range = 500, Cash = 8000,
-		Body = rgb(38, 38, 40), Trim = rgb(170, 130, 50), Dark = rgb(18, 18, 20), Glow = rgb(110, 255, 70), Tracer = rgb(140, 255, 90),
+		Body = rgb(140, 145, 150), Trim = rgb(150, 118, 72), Dark = rgb(38, 40, 42), Glow = rgb(120, 230, 180), Tracer = rgb(140, 255, 90),
 	},
 	Vespid = {
 		Name = "Vespid SMG", Slot = "Primary", Class = "SMG", Desc = "Sprays bullets up close.",
 		Damage = 8, Pellets = 1, Spread = 0.03, FireRate = 0.06, Range = 260, Cash = 15000,
-		Body = rgb(230, 130, 30), Trim = rgb(35, 35, 38), Dark = rgb(20, 20, 22), Glow = rgb(255, 200, 80), Tracer = rgb(255, 180, 60),
+		Body = rgb(130, 135, 138), Trim = rgb(160, 128, 80), Dark = rgb(36, 38, 40), Glow = rgb(255, 200, 80), Tracer = rgb(255, 180, 60),
 	},
 	Halcyon = {
 		Name = "Halcyon Pulse", Slot = "Primary", Class = "Pulse Rifle", Desc = "Fires 3-round bursts.",
 		Damage = 17, Pellets = 1, Burst = 3, Spread = 0.008, FireRate = 0.42, Range = 520, Cash = 30000,
-		Body = rgb(225, 228, 232), Trim = rgb(150, 155, 165), Dark = rgb(40, 42, 48), Glow = rgb(70, 170, 255), Tracer = rgb(120, 200, 255),
+		Body = rgb(30, 30, 34), Trim = rgb(220, 170, 60), Dark = rgb(50, 50, 55), Glow = rgb(255, 200, 80), Tracer = rgb(120, 200, 255),
 	},
 	-- SPECIAL ------------------------------------------------------------
 	Breaker = {
 		Name = "Breaker", Slot = "Special", Class = "Shotgun", Desc = "Pump shotgun. Shreds up close.",
 		Damage = 11, Pellets = 8, Spread = 0.06, FireRate = 0.8, Range = 160, Cash = 5000,
-		Body = rgb(235, 235, 235), Trim = rgb(200, 40, 45), Dark = rgb(30, 30, 32), Glow = rgb(255, 70, 70), Tracer = rgb(255, 120, 100),
+		Body = rgb(145, 148, 150), Trim = rgb(150, 118, 72), Dark = rgb(36, 38, 40), Glow = rgb(255, 80, 60), Tracer = rgb(255, 120, 100),
 	},
 	Longwatch = {
 		Name = "Longwatch", Slot = "Special", Class = "Sniper Rifle", Desc = "Long-range sniper. Headshots x2.",
 		Damage = 95, Pellets = 1, Spread = 0, FireRate = 1.3, Range = 1500, Cash = 40000,
-		Body = rgb(80, 84, 88), Trim = rgb(120, 100, 70), Dark = rgb(28, 30, 32), Glow = rgb(255, 80, 60), Tracer = rgb(255, 255, 255),
+		Body = rgb(135, 140, 145), Trim = rgb(150, 118, 72), Dark = rgb(30, 32, 34), Glow = rgb(150, 230, 255), Tracer = rgb(255, 255, 255),
 	},
 	Sunburst = {
 		Name = "Sunburst", Slot = "Special", Class = "Grenade Launcher", Desc = "Single-shot grenade with splash.",
 		Damage = 70, Pellets = 1, Spread = 0, FireRate = 1.1, Range = 600, Splash = 14, Cash = 90000,
-		Body = rgb(240, 236, 225), Trim = rgb(220, 170, 40), Dark = rgb(45, 42, 38), Glow = rgb(255, 210, 80), Tracer = rgb(255, 200, 60),
+		Body = rgb(140, 142, 138), Trim = rgb(165, 130, 75), Dark = rgb(38, 40, 40), Glow = rgb(255, 200, 80), Tracer = rgb(255, 200, 60),
 	},
 	RoninEdge = {
 		Name = "Ronin Edge", Slot = "Special", Class = "Sword", Desc = "Fast katana. Lunges into enemies.",
 		Damage = 60, Pellets = 1, Spread = 0, FireRate = 0.45, Range = 14, Melee = true, Lunge = 45, Cash = 120000,
-		Body = rgb(25, 25, 28), Trim = rgb(210, 170, 60), Dark = rgb(120, 20, 25), Glow = rgb(255, 210, 120), Tracer = rgb(255, 220, 150),
+		Body = rgb(205, 208, 212), Trim = rgb(150, 118, 72), Dark = rgb(35, 37, 40), Glow = rgb(150, 230, 255), Tracer = rgb(255, 220, 150),
 	},
 	-- HEAVY --------------------------------------------------------------
 	Gravemaker = {
 		Name = "Gravemaker", Slot = "Heavy", Class = "Machine Gun", Desc = "Belt-fed. Never stops shooting.",
 		Damage = 12, Pellets = 1, Spread = 0.025, FireRate = 0.07, Range = 500, Cash = 150000,
-		Body = rgb(30, 30, 32), Trim = rgb(215, 170, 50), Dark = rgb(15, 15, 17), Glow = rgb(255, 190, 60), Tracer = rgb(255, 200, 90),
+		Body = rgb(185, 40, 40), Trim = rgb(125, 130, 135), Dark = rgb(28, 28, 30), Glow = rgb(255, 210, 60), Tracer = rgb(255, 200, 90),
 	},
 	Hailbringer = {
 		Name = "Hailbringer", Slot = "Heavy", Class = "Drum Launcher", Desc = "Rapid grenades from a big drum.",
 		Damage = 55, Pellets = 1, Spread = 0.01, FireRate = 0.5, Range = 650, Splash = 16, Cash = 300000,
-		Body = rgb(205, 208, 212), Trim = rgb(90, 95, 100), Dark = rgb(35, 37, 40), Glow = rgb(150, 230, 255), Tracer = rgb(170, 230, 255),
+		Body = rgb(35, 35, 38), Trim = rgb(215, 170, 55), Dark = rgb(20, 20, 22), Glow = rgb(255, 190, 60), Tracer = rgb(170, 230, 255),
 	},
 	Redline = {
 		Name = "Redline", Slot = "Heavy", Class = "Rocket Launcher", Desc = "Rockets with a huge blast.",
 		Damage = 160, Pellets = 1, Spread = 0, FireRate = 2.2, Range = 900, Splash = 25, Cash = 500000,
-		Body = rgb(175, 180, 185), Trim = rgb(240, 110, 30), Dark = rgb(40, 40, 44), Glow = rgb(255, 120, 40), Tracer = rgb(255, 120, 40),
+		Body = rgb(150, 142, 132), Trim = rgb(205, 165, 85), Dark = rgb(45, 42, 40), Glow = rgb(255, 80, 60), Tracer = rgb(255, 120, 40),
 	},
 	Executioner = {
 		Name = "Executioner", Slot = "Heavy", Class = "Greatsword", Desc = "Giant energy blade. Massive lunge.",
@@ -486,7 +486,7 @@ Config.Decorations = {
 -- Models: Armor_<Id>_<Helmet|Chest|ArmL|ArmR|LegL|LegR|BootL|BootR><Main|Trim|Visor>
 ---------------------------------------------------------------------------
 Config.ArmorMaxLevel = 20
-Config.ArmorOrder = { "Recruit", "Leather", "Chainmail", "Iron", "Gold", "Diamond", "Netherite" }
+Config.ArmorOrder = { "Recruit", "Leather", "Chainmail", "Iron", "Gold", "Diamond", "Obsidian", "Vibranium", "Mjolnir", "EnergyShield" }
 Config.Armors = {
 	Recruit = { Name = "No Armour", Health = 0, Cash = 0, Main = Color3.fromRGB(90, 100, 70), Trim = Color3.fromRGB(60, 65, 50), Visor = Color3.fromRGB(255, 180, 60) },
 	Leather = { Name = "Leather Armour", Health = 25, Cash = 20e3, Main = Color3.fromRGB(150, 95, 55), Trim = Color3.fromRGB(95, 58, 32), Visor = Color3.fromRGB(205, 160, 110), Material = Enum.Material.Fabric },
@@ -494,7 +494,10 @@ Config.Armors = {
 	Iron = { Name = "Iron Armour", Health = 90, Cash = 200e6, Main = Color3.fromRGB(205, 205, 210), Trim = Color3.fromRGB(150, 150, 158), Visor = Color3.fromRGB(240, 240, 245), Material = Enum.Material.Metal },
 	Gold = { Name = "Gold Armour", Health = 140, Cash = 20e9, Main = Color3.fromRGB(240, 200, 60), Trim = Color3.fromRGB(200, 150, 30), Visor = Color3.fromRGB(255, 240, 150), Material = Enum.Material.Metal },
 	Diamond = { Name = "Diamond Armour", Health = 220, Cash = 2e12, Main = Color3.fromRGB(80, 225, 215), Trim = Color3.fromRGB(40, 160, 160), Visor = Color3.fromRGB(190, 255, 250), Material = Enum.Material.Glass },
-	Netherite = { Name = "Netherite Armour", Health = 350, Cash = 200e12, Main = Color3.fromRGB(65, 60, 66), Trim = Color3.fromRGB(40, 36, 40), Visor = Color3.fromRGB(150, 110, 255), Material = Enum.Material.Metal },
+	Obsidian = { Name = "Obsidian Armour", Health = 350, Cash = 200e12, Main = Color3.fromRGB(45, 38, 58), Trim = Color3.fromRGB(28, 24, 34), Visor = Color3.fromRGB(150, 110, 255), Material = Enum.Material.Basalt },
+	Vibranium = { Name = "Vibranium Suit", Health = 520, Cash = 20e15, Main = Color3.fromRGB(30, 30, 38), Trim = Color3.fromRGB(170, 175, 190), Visor = Color3.fromRGB(170, 90, 255), Material = Enum.Material.Metal },
+	Mjolnir = { Name = "Mjolnir Power Armour", Health = 750, Cash = 2e18, Main = Color3.fromRGB(70, 95, 60), Trim = Color3.fromRGB(50, 52, 50), Visor = Color3.fromRGB(255, 185, 40), Material = Enum.Material.Metal },
+	EnergyShield = { Name = "Energy Shield", Health = 1100, Cash = 200e18, Main = Color3.fromRGB(210, 235, 255), Trim = Color3.fromRGB(80, 200, 255), Visor = Color3.fromRGB(120, 230, 255), Material = Enum.Material.Glass, TrimMaterial = Enum.Material.ForceField, Glow = Color3.fromRGB(90, 210, 255) },
 }
 -- shield (the blue bar) = armour health
 function Config.ArmorShield(id, level)
@@ -512,7 +515,10 @@ Config.ArmorRarity = {
 	Iron = { "Rare", Color3.fromRGB(73, 172, 242) },
 	Gold = { "Epic", Color3.fromRGB(177, 91, 230) },
 	Diamond = { "Legendary", Color3.fromRGB(240, 165, 50) },
-	Netherite = { "Mythic", Color3.fromRGB(255, 70, 90) },
+	Obsidian = { "Mythic", Color3.fromRGB(255, 70, 90) },
+	Vibranium = { "Exotic", Color3.fromRGB(255, 215, 60) },
+	Mjolnir = { "Exotic", Color3.fromRGB(255, 215, 60) },
+	EnergyShield = { "Transcendent", Color3.fromRGB(90, 230, 255) },
 }
 function Config.ArmorUpgradeCost(id, level)
 	local base = math.max(Config.Armors[id].Cash, 20e3)

@@ -1320,6 +1320,11 @@ local function buildBoatModel(data, anchorCF, parent)
 	local prefix = "Boat_T" .. tier .. "_"
 	local model = assembleModel({ prefix .. "Hull", prefix .. "Deck", prefix .. "Super", prefix .. "Gun", prefix .. "Glow" }, anchorCF, parent)
 	if model then
+		-- boats are 1.8x bigger; keep them sitting on the same waterline / spot
+		model:ScaleTo(model:GetScale() * 1.8)
+		local bb, size = model:GetBoundingBox()
+		local shift = Vector3.new(anchorCF.Position.X - bb.Position.X, anchorCF.Position.Y - (bb.Position.Y - size.Y / 2), anchorCF.Position.Z - bb.Position.Z)
+		model:PivotTo(model:GetPivot() + shift)
 		local future = tier >= 6
 		paintBySuffix(model, {
 			-- warship grey + wooden decks, then dark gunmetal sci-fi hulls with blue engine glow
@@ -1339,7 +1344,7 @@ local function rebuildDock(plot, data)
 	local o = plot.Origin
 	local edge = Config.IslandSize / 2
 	box(plot.DockFolder, Vector3.new(10, 1, edge - 58), o + Vector3.new(0, 0.2, (70 + edge + 12) / 2), Color3.fromRGB(120, 90, 60), Enum.Material.WoodPlanks)
-	local boatCFrame = CFrame.new(o + Vector3.new(14, -2.5, edge + 12))
+	local boatCFrame = CFrame.new(o + Vector3.new(26, -2.5, edge + 22))
 	local docked = buildBoatModel(data, boatCFrame * CFrame.new(0, -1.5, 0), plot.DockFolder)
 	if not docked then
 		local length = 18 + data.Upgrades.Boat
@@ -3306,9 +3311,10 @@ function L.holdPose(character, mode)
 	if not right then
 		return
 	end
+	local pitch = character:GetAttribute("AimPitch") or 0
 	if mode == "Gun" then
-		setJoint(right, CFrame.Angles(math.rad(88), 0, 0))
-		setJoint(left, CFrame.Angles(0, math.rad(-38), 0) * CFrame.Angles(math.rad(80), 0, 0))
+		setJoint(right, CFrame.Angles(math.rad(88) + pitch, 0, 0))
+		setJoint(left, CFrame.Angles(0, math.rad(-38), 0) * CFrame.Angles(math.rad(80) + pitch, 0, 0))
 		setJoint(elbow, CFrame.Angles(math.rad(20), 0, 0))
 	elseif mode == "Melee" then
 		setJoint(right, CFrame.Angles(math.rad(70), 0, math.rad(-10)))
@@ -3355,16 +3361,48 @@ function L.slidePose(character, on)
 		end
 	end
 	if on then
-		-- a baseball slide: hips drop to the floor, body leans back,
-		-- right leg kicked out in front, left leg tucked underneath
-		set(root, CFrame.new(0, -0.9, 0) * CFrame.Angles(math.rad(35), 0, 0))
-		set(rightHip, CFrame.Angles(math.rad(50), 0, 0))
-		set(rightKnee, CFrame.Angles(math.rad(-5), 0, 0))
-		set(leftHip, CFrame.Angles(math.rad(10), 0, math.rad(-10)))
-		set(leftKnee, CFrame.Angles(math.rad(-95), 0, 0))
+		-- RIVALS slide: hips right down on the floor, chest fairly upright and
+		-- leaning back a little, front leg straight out, back leg folded under
+		set(root, CFrame.new(0, -1.55, 0) * CFrame.Angles(math.rad(18), 0, 0))
+		set(rightHip, CFrame.Angles(math.rad(78), 0, math.rad(4)))
+		set(rightKnee, CFrame.Angles(math.rad(-4), 0, 0))
+		set(leftHip, CFrame.Angles(math.rad(-8), 0, math.rad(-28)))
+		set(leftKnee, CFrame.Angles(math.rad(-118), 0, 0))
+		-- dust kicked up behind you
+		local rootPart = character:FindFirstChild("HumanoidRootPart")
+		if rootPart and not rootPart:FindFirstChild("SlideDust") then
+			local humanoid = character:FindFirstChildOfClass("Humanoid")
+			local drop = (humanoid and humanoid.HipHeight or 2) + rootPart.Size.Y / 2
+			local at = make("Attachment", { Name = "SlideDust", Position = Vector3.new(0, -drop + 0.2, 0.6) }, rootPart)
+			make("ParticleEmitter", {
+				Color = ColorSequence.new(Color3.fromRGB(205, 190, 165), Color3.fromRGB(150, 140, 125)),
+				Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.6), NumberSequenceKeypoint.new(1, 3.2) }),
+				Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 1) }),
+				Lifetime = NumberRange.new(0.45, 0.8),
+				Rate = 70,
+				Speed = NumberRange.new(3, 7),
+				SpreadAngle = Vector2.new(35, 20),
+				EmissionDirection = Enum.NormalId.Back,
+				Acceleration = Vector3.new(0, 4, 0),
+				Drag = 3,
+				RotSpeed = NumberRange.new(-60, 60),
+				Rotation = NumberRange.new(0, 360),
+				LightInfluence = 1,
+			}, at)
+		end
 	else
 		for _, info in ipairs({ root, rightHip, leftHip, rightKnee, leftKnee }) do
 			set(info, CFrame.new())
+		end
+		local rootPart = character:FindFirstChild("HumanoidRootPart")
+		local dust = rootPart and rootPart:FindFirstChild("SlideDust")
+		if dust then
+			dust.Name = "SlideDustFading"
+			local emitter = dust:FindFirstChildOfClass("ParticleEmitter")
+			if emitter then
+				emitter.Enabled = false
+			end
+			Debris:AddItem(dust, 1)
 		end
 	end
 end
@@ -3403,6 +3441,16 @@ R.PoseRemote.OnServerEvent:Connect(function(player, kind, value)
 		L.slidePose(character, value == true)
 	elseif kind == "Reload" then
 		L.reloadPose(character, math.clamp(tonumber(value) or 1.5, 0.3, 4))
+	elseif kind == "Aim" and type(value) == "number" and value == value then
+		-- aim up / down: the arms follow where you point the gun
+		local pitch = math.clamp(value, -1.2, 1.2)
+		if math.abs((character:GetAttribute("AimPitch") or 0) - pitch) > 0.03 then
+			character:SetAttribute("AimPitch", pitch)
+			local held = heldWeapon[player]
+			if held and held.Model.Parent and not Config.Weapons[held.Id].Melee then
+				L.holdPose(character, "Gun")
+			end
+		end
 	end
 end)
 
@@ -3569,12 +3617,38 @@ R.FireRemote.OnServerEvent:Connect(function(player, origin, direction)
 		slashEffect(origin, forward, weapon.Range, weapon.Glow)
 		L.swingPose(character)
 	else
+		-- tracers start at the muzzle of the gun in your hand (the far end along your aim)
+		local muzzle = nil
+		local held = heldWeapon[player]
+		if held and held.Model.Parent then
+			local best = -math.huge
+			local aim = direction.Unit
+			for _, part in ipairs(held.Model:GetDescendants()) do
+				if part:IsA("BasePart") then
+					local half = part.Size / 2
+					for _, corner in ipairs({ Vector3.new(half.X, half.Y, half.Z), Vector3.new(-half.X, half.Y, half.Z), Vector3.new(half.X, -half.Y, half.Z), Vector3.new(half.X, half.Y, -half.Z), Vector3.new(-half.X, -half.Y, half.Z), Vector3.new(-half.X, half.Y, -half.Z), Vector3.new(half.X, -half.Y, -half.Z), Vector3.new(-half.X, -half.Y, -half.Z) }) do
+						local point = part.CFrame:PointToWorldSpace(corner)
+						local d = (point - origin):Dot(aim)
+						if d > best then
+							best = d
+							muzzle = point
+						end
+					end
+				end
+			end
+		end
+		if muzzle then
+			-- muzzle flash at the end of the barrel
+			local flash = make("Part", { Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Shape = Enum.PartType.Ball, Size = Vector3.one * 0.9, Position = muzzle, Color = weapon.Tracer, Material = Enum.Material.Neon, Transparency = 0.1 }, worldFolder)
+			make("PointLight", { Color = weapon.Tracer, Range = 8, Brightness = 3 }, flash)
+			Debris:AddItem(flash, 0.06)
+		end
 		local function volley()
 			for _ = 1, weapon.Pellets do
 				local unit = (direction.Unit + Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * weapon.Spread * 2).Unit
 				local result = workspace:Raycast(origin, unit * weapon.Range, params)
 				local hitPosition = result and result.Position or (origin + unit * weapon.Range)
-				tracer(origin + unit * 2 - Vector3.new(0, 0.4, 0), hitPosition, weapon.Tracer)
+				tracer(muzzle or (origin + unit * 2 - Vector3.new(0, 0.4, 0)), hitPosition, weapon.Tracer)
 				hitResult(result, hitPosition)
 			end
 		end
@@ -4705,6 +4779,28 @@ L.ARMOR_OFFSETS = { -- mesh centres relative to the body part (from blender/NewM
 	Armor_Diamond_LegLTrim = Vector3.new(0.0, 0.1125, -0.015),
 	Armor_Diamond_LegRMain = Vector3.new(0.0, 0.0, -0.0),
 	Armor_Diamond_LegRTrim = Vector3.new(0.0, 0.1125, -0.015),
+	Armor_EnergyShield_ArmLMain = Vector3.new(-0.08, 0.3982, 0.0),
+	Armor_EnergyShield_ArmLTrim = Vector3.new(-0.0744, 0.13, -0.0),
+	Armor_EnergyShield_ArmLVisor = Vector3.new(-0.76, 0.5, -0.0),
+	Armor_EnergyShield_ArmRMain = Vector3.new(0.08, 0.3982, 0.0),
+	Armor_EnergyShield_ArmRTrim = Vector3.new(0.0744, 0.13, -0.0),
+	Armor_EnergyShield_ArmRVisor = Vector3.new(0.76, 0.5, -0.0),
+	Armor_EnergyShield_BootLMain = Vector3.new(0.0, -0.255, -0.15),
+	Armor_EnergyShield_BootLTrim = Vector3.new(0.0, -0.35, -0.8),
+	Armor_EnergyShield_BootRMain = Vector3.new(0.0, -0.255, -0.15),
+	Armor_EnergyShield_BootRTrim = Vector3.new(0.0, -0.35, -0.8),
+	Armor_EnergyShield_ChestMain = Vector3.new(0.0, 0.0, -0.0125),
+	Armor_EnergyShield_ChestTrim = Vector3.new(0.0, 0.13, -0.075),
+	Armor_EnergyShield_ChestVisor = Vector3.new(0.0, 0.2, 0.0),
+	Armor_EnergyShield_HelmetMain = Vector3.new(-0.0, 0.08, 0.03),
+	Armor_EnergyShield_HelmetTrim = Vector3.new(0.0, 0.18, -0.06),
+	Armor_EnergyShield_HelmetVisor = Vector3.new(0.0, 0.02, -0.3282),
+	Armor_EnergyShield_LegLMain = Vector3.new(0.0, 0.0, -0.0),
+	Armor_EnergyShield_LegLTrim = Vector3.new(-0.25, -0.0375, -0.21),
+	Armor_EnergyShield_LegLVisor = Vector3.new(0.0, -0.25, -0.78),
+	Armor_EnergyShield_LegRMain = Vector3.new(0.0, 0.0, -0.0),
+	Armor_EnergyShield_LegRTrim = Vector3.new(0.25, -0.0375, -0.21),
+	Armor_EnergyShield_LegRVisor = Vector3.new(0.0, -0.25, -0.78),
 	Armor_Gold_ArmLMain = Vector3.new(0.0, 0.22, -0.0),
 	Armor_Gold_ArmLTrim = Vector3.new(-0.015, 0.24, -0.0),
 	Armor_Gold_ArmRMain = Vector3.new(0.0, 0.22, -0.0),
@@ -4754,24 +4850,64 @@ L.ARMOR_OFFSETS = { -- mesh centres relative to the body part (from blender/NewM
 	Armor_Leather_LegLTrim = Vector3.new(0.0, 0.55, -0.0),
 	Armor_Leather_LegRMain = Vector3.new(0.0, 0.0, -0.0),
 	Armor_Leather_LegRTrim = Vector3.new(0.0, 0.55, -0.0),
-	Armor_Netherite_ArmLMain = Vector3.new(0.0, 0.22, -0.0),
-	Armor_Netherite_ArmLTrim = Vector3.new(-0.015, 0.24, -0.0),
-	Armor_Netherite_ArmRMain = Vector3.new(0.0, 0.22, -0.0),
-	Armor_Netherite_ArmRTrim = Vector3.new(0.015, 0.24, -0.0),
-	Armor_Netherite_BootLMain = Vector3.new(0.0, -0.295, -0.12),
-	Armor_Netherite_BootLTrim = Vector3.new(0.0, 0.1, -0.0),
-	Armor_Netherite_BootRMain = Vector3.new(0.0, -0.295, -0.12),
-	Armor_Netherite_BootRTrim = Vector3.new(0.0, 0.1, -0.0),
-	Armor_Netherite_ChestMain = Vector3.new(0.0, 0.0, -0.0),
-	Armor_Netherite_ChestTrim = Vector3.new(0.0, -0.09, -0.015),
-	Armor_Netherite_ChestVisor = Vector3.new(0.0, 0.3, -0.7),
-	Armor_Netherite_HelmetMain = Vector3.new(0.0, 0.07, -0.0),
-	Armor_Netherite_HelmetTrim = Vector3.new(0.0, 0.15, -0.02),
-	Armor_Netherite_HelmetVisor = Vector3.new(0.0, 0.82, -0.0),
-	Armor_Netherite_LegLMain = Vector3.new(0.0, 0.0, -0.0),
-	Armor_Netherite_LegLTrim = Vector3.new(0.0, 0.1125, -0.015),
-	Armor_Netherite_LegRMain = Vector3.new(0.0, 0.0, -0.0),
-	Armor_Netherite_LegRTrim = Vector3.new(0.0, 0.1125, -0.015),
+	Armor_Mjolnir_ArmLMain = Vector3.new(-0.08, 0.3982, 0.0),
+	Armor_Mjolnir_ArmLTrim = Vector3.new(-0.0744, 0.13, -0.0),
+	Armor_Mjolnir_ArmRMain = Vector3.new(0.08, 0.3982, 0.0),
+	Armor_Mjolnir_ArmRTrim = Vector3.new(0.0744, 0.13, -0.0),
+	Armor_Mjolnir_BootLMain = Vector3.new(0.0, -0.255, -0.15),
+	Armor_Mjolnir_BootLTrim = Vector3.new(0.0, -0.35, -0.8),
+	Armor_Mjolnir_BootRMain = Vector3.new(0.0, -0.255, -0.15),
+	Armor_Mjolnir_BootRTrim = Vector3.new(0.0, -0.35, -0.8),
+	Armor_Mjolnir_ChestMain = Vector3.new(0.0, 0.0, -0.0125),
+	Armor_Mjolnir_ChestTrim = Vector3.new(0.0, 0.13, -0.075),
+	Armor_Mjolnir_ChestVisor = Vector3.new(0.0, 0.45, -0.92),
+	Armor_Mjolnir_HelmetMain = Vector3.new(-0.0, 0.08, 0.03),
+	Armor_Mjolnir_HelmetTrim = Vector3.new(0.0, 0.18, -0.06),
+	Armor_Mjolnir_HelmetVisor = Vector3.new(0.0, 0.02, -0.34),
+	Armor_Mjolnir_LegLMain = Vector3.new(0.0, 0.0, -0.0),
+	Armor_Mjolnir_LegLTrim = Vector3.new(-0.25, -0.0375, -0.21),
+	Armor_Mjolnir_LegRMain = Vector3.new(0.0, 0.0, -0.0),
+	Armor_Mjolnir_LegRTrim = Vector3.new(0.25, -0.0375, -0.21),
+	Armor_Obsidian_ArmLMain = Vector3.new(0.0, 0.22, -0.0),
+	Armor_Obsidian_ArmLTrim = Vector3.new(-0.015, 0.24, -0.0),
+	Armor_Obsidian_ArmRMain = Vector3.new(0.0, 0.22, -0.0),
+	Armor_Obsidian_ArmRTrim = Vector3.new(0.015, 0.24, -0.0),
+	Armor_Obsidian_BootLMain = Vector3.new(0.0, -0.295, -0.12),
+	Armor_Obsidian_BootLTrim = Vector3.new(0.0, 0.1, -0.0),
+	Armor_Obsidian_BootRMain = Vector3.new(0.0, -0.295, -0.12),
+	Armor_Obsidian_BootRTrim = Vector3.new(0.0, 0.1, -0.0),
+	Armor_Obsidian_ChestMain = Vector3.new(0.0, 0.0, -0.0),
+	Armor_Obsidian_ChestTrim = Vector3.new(0.0, -0.09, -0.015),
+	Armor_Obsidian_ChestVisor = Vector3.new(0.0, 0.3, -0.7),
+	Armor_Obsidian_HelmetMain = Vector3.new(0.0, 0.07, -0.0),
+	Armor_Obsidian_HelmetTrim = Vector3.new(0.0, 0.15, -0.02),
+	Armor_Obsidian_HelmetVisor = Vector3.new(0.0, 0.82, -0.0),
+	Armor_Obsidian_LegLMain = Vector3.new(0.0, 0.0, -0.0),
+	Armor_Obsidian_LegLTrim = Vector3.new(0.0, 0.1125, -0.015),
+	Armor_Obsidian_LegRMain = Vector3.new(0.0, 0.0, -0.0),
+	Armor_Obsidian_LegRTrim = Vector3.new(0.0, 0.1125, -0.015),
+	Armor_Vibranium_ArmLMain = Vector3.new(0.0, 0.22, -0.0),
+	Armor_Vibranium_ArmLTrim = Vector3.new(-0.015, 0.24, -0.0),
+	Armor_Vibranium_ArmLVisor = Vector3.new(0.0, 0.15, -0.6),
+	Armor_Vibranium_ArmRMain = Vector3.new(0.0, 0.22, -0.0),
+	Armor_Vibranium_ArmRTrim = Vector3.new(0.015, 0.24, -0.0),
+	Armor_Vibranium_ArmRVisor = Vector3.new(0.0, 0.15, -0.6),
+	Armor_Vibranium_BootLMain = Vector3.new(0.0, -0.295, -0.12),
+	Armor_Vibranium_BootLTrim = Vector3.new(0.0, 0.1, -0.0),
+	Armor_Vibranium_BootRMain = Vector3.new(0.0, -0.295, -0.12),
+	Armor_Vibranium_BootRTrim = Vector3.new(0.0, 0.1, -0.0),
+	Armor_Vibranium_ChestMain = Vector3.new(0.0, 0.0, -0.0),
+	Armor_Vibranium_ChestTrim = Vector3.new(0.0, -0.09, -0.015),
+	Armor_Vibranium_ChestVisor = Vector3.new(0.0, 0.0858, -0.6625),
+	Armor_Vibranium_HelmetMain = Vector3.new(0.0, 0.07, -0.0),
+	Armor_Vibranium_HelmetTrim = Vector3.new(0.0, 0.15, -0.02),
+	Armor_Vibranium_HelmetVisor = Vector3.new(0.0, 0.5, -0.141),
+	Armor_Vibranium_LegLMain = Vector3.new(0.0, 0.0, -0.0),
+	Armor_Vibranium_LegLTrim = Vector3.new(0.0, 0.1125, -0.015),
+	Armor_Vibranium_LegLVisor = Vector3.new(0.0, 0.0, -0.6),
+	Armor_Vibranium_LegRMain = Vector3.new(0.0, 0.0, -0.0),
+	Armor_Vibranium_LegRTrim = Vector3.new(0.0, 0.1125, -0.015),
+	Armor_Vibranium_LegRVisor = Vector3.new(0.0, 0.0, -0.6),
 }
 
 function L.applyArmor(player, character)
@@ -4805,9 +4941,14 @@ function L.applyArmor(player, character)
 	local prefix = "Armor_" .. id .. "_"
 	local looks = {
 		Main = { armor.Main, armor.Material or Enum.Material.Metal },
-		Trim = { armor.Trim, armor.Material or Enum.Material.Metal },
-		Visor = { armor.Visor, Enum.Material.SmoothPlastic },
+		Trim = { armor.Trim, armor.TrimMaterial or armor.Material or Enum.Material.Metal },
+		Visor = { armor.Visor, armor.Glow and Enum.Material.Neon or Enum.Material.SmoothPlastic },
 	}
+	if armor.Glow then
+		-- Energy Shield: the whole body shimmers
+		make("Highlight", { FillColor = armor.Glow, FillTransparency = 0.8, OutlineColor = armor.Glow, OutlineTransparency = 0.2, DepthMode = Enum.HighlightDepthMode.Occluded }, holder)
+		holder:FindFirstChildOfClass("Highlight").Adornee = character
+	end
 	for _, template in ipairs(folder:GetDescendants()) do
 		if template:IsA("BasePart") and string.sub(template.Name, 1, #prefix) == prefix then
 			local rest = string.gsub(string.sub(template.Name, #prefix + 1), "%d+$", "")

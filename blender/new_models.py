@@ -228,7 +228,7 @@ def shell(p, size, loc=(0, 0, 0), open_front=None, bevel=0.03):
     p.box((t, sy, sz), (x0 - sx / 2 + t / 2, y0, z0), bevel=bevel)
     p.box((t, sy, sz), (x0 + sx / 2 - t / 2, y0, z0), bevel=bevel)
 def armour_set(P, tier):
-    k = ["Leather", "Chainmail", "Iron", "Gold", "Diamond", "Netherite"].index(tier)
+    k = ["Leather", "Chainmail", "Iron", "Gold", "Diamond", "Obsidian"].index(tier)
     # HELMET: box over the head, open face with a nose guard (higher tiers)
     hx, hy, hz = 1.2 + 2 * G, 1.2 + 2 * G, 1.2 + G
     H = P["HelmetMain"]; T = P["HelmetTrim"]; V = P["HelmetVisor"]
@@ -281,12 +281,74 @@ def armour_set(P, tier):
         BT.box((bx + 0.04, by + 0.04, 0.08), (0, 0, -0.6 + bz - 0.05))
 armor_offsets = {}
 PIECES = ["Helmet", "Chest", "ArmL", "ArmR", "LegL", "LegR", "BootL", "BootR"]
-for tier in ["Leather", "Chainmail", "Iron", "Gold", "Diamond", "Netherite"]:
+def power_set(P, tier):
+    """Mjolnir / Energy Shield: rounded, bulkier powered armour"""
+    shield = tier == "EnergyShield"
+    H = P["HelmetMain"]; T = P["HelmetTrim"]; V = P["HelmetVisor"]
+    H.sphere(0.8, (0, -0.03, 0.08), scale=(0.98, 1.02, 1.0), segs=20, rings=12)
+    V.sphere(0.62, (0, 0.34, 0.02), scale=(0.95, 0.72, 0.42), segs=18, rings=10)
+    T.box((1.2, 0.5, 0.22), (0, 0.42, -0.45), bevel=0.05)       # jaw guard
+    for sx in (-1, 1):
+        T.box((0.16, 0.55, 0.42), (sx * 0.78, -0.05, 0.0), bevel=0.04)  # ear pieces
+        if shield:
+            V.cyl(0.08, 0.08, 0.06, (sx * 0.86, -0.05, 0.0), axis='X', segs=12)
+    T.box((0.16, 0.9, 0.12), (0, -0.1, 0.86), bevel=0.03)
+    C = P["ChestMain"]; CT = P["ChestTrim"]; CV = P["ChestVisor"]
+    cx, cy, cz = 2.0 + 2 * G + 0.1, 1.0 + 2 * G + 0.12, 1.66
+    shell(C, (cx, cy, cz))
+    C.box((cx, cy, 0.16), (0, 0, cz / 2 - 0.08))
+    C.box((1.6, 0.25, 0.9), (0, cy / 2 + 0.08, 0.25), bevel=0.08)   # chest plate
+    C.box((1.2, 0.2, 0.5), (0, -cy / 2 - 0.08, 0.2), bevel=0.06)    # back pack
+    CT.box((1.3, 0.3, 0.3), (0, 0.15, cz / 2 + 0.1), bevel=0.06)     # collar
+    for k in range(3):
+        CT.box((1.5 - k * 0.2, 0.14, 0.14), (0, cy / 2 + 0.1, -0.35 - k * 0.17), bevel=0.03)  # ab plates
+    CT.box((cx + 0.04, cy + 0.04, 0.18), (0, 0, -cz / 2 + 0.1))
+    CV.box((0.36, 0.06, 0.12), (0, cy / 2 + 0.22, 0.45))
+    if shield:
+        for sx in (-1, 1):
+            CV.box((0.06, 0.06, 0.8), (sx * 0.55, cy / 2 + 0.22, 0.2))
+        CV.cyl(0.18, 0.18, 0.06, (0, -cy / 2 - 0.22, 0.25), axis='Y', segs=16)
+    for side, sx in (("L", -1), ("R", 1)):
+        A = P["Arm" + side + "Main"]; AT = P["Arm" + side + "Trim"]; AV = P["Arm" + side + "Visor"]
+        ax, ay, az = 1 + 2 * G, 1 + 2 * G, 0.85
+        shell(A, (ax, ay, az), (0, 0, 0.6 - az / 2 + 0.05))
+        A.sphere(0.72, (sx * 0.08, 0, 0.55), scale=(1.0, 1.0, 0.62), segs=16, rings=8)   # pauldron
+        AT.cyl(0.74, 0.74, 0.08, (sx * 0.08, 0, 0.42), segs=18)
+        AT.box((ax + 0.04, ay + 0.04, 0.1), (0, 0, 0.6 - az + 0.1))
+        if shield:
+            AV.box((0.05, 0.5, 0.05), (sx * 0.76, 0, 0.5))
+        Lg = P["Leg" + side + "Main"]; LT = P["Leg" + side + "Trim"]; LV = P["Leg" + side + "Visor"]
+        lx, ly, lz = 1 + 2 * G + 0.06, 1 + 2 * G + 0.06, 1.2
+        shell(Lg, (lx, ly, lz), (0, 0, 0))
+        LT.box((0.6, 0.12, 0.45), (0, ly / 2 + 0.04, -0.25), bevel=0.04)   # knee guard
+        LT.box((0.16, 0.7, 0.6), (sx * (lx / 2 + 0.05), 0, 0.1), bevel=0.04)  # thigh plate
+        if shield:
+            LV.box((0.05, 0.05, 0.5), (0, ly / 2 + 0.11, -0.25))
+        Bt = P["Boot" + side + "Main"]; BT = P["Boot" + side + "Trim"]
+        bx, by, bz = 1 + 2 * G + 0.08, 1 + 2 * G + 0.08, 0.85
+        shell(Bt, (bx, by, bz), (0, 0, -0.6 + bz / 2 - 0.02))
+        Bt.box((bx + 0.04, by + 0.35, 0.24), (0, 0.15, -0.62), bevel=0.05)
+        BT.box((bx + 0.06, 0.2, 0.3), (0, by / 2 + 0.12, -0.35), bevel=0.04)
+
+def vibranium_lines(P):
+    for key, pts in (("ChestVisor", [(-0.55, 0.62, 0.0, 1.2), (0.55, 0.62, 0.0, 1.2)]), ("LegLVisor", [(0.0, 0.6, 0.0, 0.9)]), ("LegRVisor", [(0.0, 0.6, 0.0, 0.9)]), ("ArmLVisor", [(0.0, 0.6, 0.15, 0.6)]), ("ArmRVisor", [(0.0, 0.6, 0.15, 0.6)])):
+        for x, y, z, h in pts:
+            P[key].box((0.05, 0.05, h), (x, y, z))
+    P["HelmetVisor"].box((1.0, 0.08, 0.12), (0, 0.76, 0.15))
+    for sx in (-1, 1):
+        P["ChestVisor"].box((0.6, 0.05, 0.05), (sx * 0.35, 0.62, 0.6), rot=[('Y', sx * 30)])
+
+for tier in ["Leather", "Chainmail", "Iron", "Gold", "Diamond", "Obsidian", "Vibranium", "Mjolnir", "EnergyShield"]:
     P = {}
     for piece in PIECES:
         for role in ("Main", "Trim", "Visor"):
             P[piece + role] = Piece()
-    armour_set(P, tier)
+    if tier in ("Mjolnir", "EnergyShield"):
+        power_set(P, tier)
+    else:
+        armour_set(P, tier if tier != "Vibranium" else "Obsidian")
+        if tier == "Vibranium":
+            vibranium_lines(P)
     for key, pc in P.items():
         role = "Main" if key.endswith("Main") else ("Trim" if key.endswith("Trim") else "Visor")
         name = "Armor_" + tier + "_" + key

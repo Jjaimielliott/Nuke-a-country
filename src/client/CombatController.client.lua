@@ -733,6 +733,63 @@ if touchButtons.Fire then
 end
 
 ---------------------------------------------------------------------------
+-- Aiming: when your gun is out, your character turns to face where you aim
+-- and the arms tilt up / down with it (everyone sees it).
+---------------------------------------------------------------------------
+do
+	local lastSent, lastPitch = 0, 0
+	local autoRotateOff = false
+	RunService.RenderStepped:Connect(function(dt)
+		local character, humanoid, root = getCharacter()
+		if not humanoid or not root or humanoid.Health <= 0 then
+			return
+		end
+		local _, weapon = currentWeapon()
+		local aiming = armed() and not weapon.Melee
+		if not aiming then
+			if autoRotateOff then
+				autoRotateOff = false
+				humanoid.AutoRotate = true
+			end
+			return
+		end
+		local camera = workspace.CurrentCamera
+		local target
+		if combat then
+			target = camera.CFrame.Position + camera.CFrame.LookVector * 200
+		else
+			local mouse = UserInputService:GetMouseLocation()
+			local ray = camera:ViewportPointToRay(mouse.X, mouse.Y)
+			local params = RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances = { character }
+			local result = workspace:Raycast(ray.Origin, ray.Direction * 1000, params)
+			target = result and result.Position or (ray.Origin + ray.Direction * 1000)
+			-- turn the body to face the aim (not while sliding, the slide steers you)
+			if not sliding then
+				humanoid.AutoRotate = false
+				autoRotateOff = true
+				local flat = Vector3.new(target.X - root.Position.X, 0, target.Z - root.Position.Z)
+				if flat.Magnitude > 1 then
+					local goal = CFrame.lookAt(root.Position, root.Position + flat)
+					root.CFrame = root.CFrame:Lerp(goal, math.min(dt * 18, 1))
+				end
+			end
+		end
+		local head = character:FindFirstChild("Head")
+		local from = head and head.Position or root.Position
+		local dir = (target - from)
+		local pitch = dir.Magnitude > 0.1 and math.asin(math.clamp(dir.Unit.Y, -1, 1)) or 0
+		local t = os.clock()
+		if t - lastSent > 0.1 and math.abs(pitch - lastPitch) > 0.03 then
+			lastSent = t
+			lastPitch = pitch
+			PoseRemote:FireServer("Aim", pitch)
+		end
+	end)
+end
+
+---------------------------------------------------------------------------
 -- RIVALS feel: speed lines, FOV kick, double jump, camera roll, gun sway,
 -- and the movement icons (slide + jump feathers) bottom-left.
 ---------------------------------------------------------------------------
