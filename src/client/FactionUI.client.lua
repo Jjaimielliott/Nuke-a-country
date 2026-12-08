@@ -191,12 +191,12 @@ local function redraw()
 		card.Badge.Text = mine and "★ YOUR FACTION" or (picked and "SELECTED" or "")
 		card.Frame.AutoButtonColor = not chosen
 	end
-	if chosen then
-		local faction = Factions.List[current]
+	local faction = Factions.Get(current)
+	if chosen and faction then
 		subtitle.Text = "You belong to the " .. faction.Name .. "."
 		confirm.Text = "MEMBER"
 		confirm.BackgroundColor3 = GREY
-	elseif pending then
+	elseif pending and Factions.Get(pending) then
 		subtitle.Text = "Your faction shapes your empire. Pick one, then confirm."
 		confirm.Text = busy and "JOINING..." or ("JOIN " .. string.upper(Factions.List[pending].Name))
 		confirm.BackgroundColor3 = busy and GREY or GREEN
@@ -223,14 +223,17 @@ confirm.Activated:Connect(function()
 	end
 	busy = true
 	redraw()
+	-- remember the choice: while we wait, the server's state update can arrive first
+	-- and clear `pending`
+	local choice = pending
 	local ok, result, message = pcall(function()
-		return FactionRemote:InvokeServer("Select", pending)
+		return FactionRemote:InvokeServer("Select", choice)
 	end)
 	busy = false
 	if ok and result then
 		status.TextColor3 = GREEN
 		status.Text = message or "Faction joined!"
-		current = pending
+		current = choice
 		pending = nil
 		redraw()
 		task.delay(2, function()
