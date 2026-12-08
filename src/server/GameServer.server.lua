@@ -853,6 +853,18 @@ local function buildRocketModel(parent, base, skin)
 		shaped.Name = "Rocket"
 		return shaped
 	end
+	-- the detailed default rocket (NukeRocket.fbx): four parts, painted by the skin
+	local built = assembleModel({ "Rocket_Body", "Rocket_Accent", "Rocket_Dark", "Rocket_Glow" }, CFrame.new(base), parent, nil, 19)
+	if built then
+		built.Name = "Rocket"
+		paintBySuffix(built, {
+			Body = { skin.Body, Enum.Material.Metal },
+			Accent = { skin.Trail, Enum.Material.Metal },
+			Dark = { Color3.fromRGB(28, 28, 32), Enum.Material.Metal },
+			Glow = { skin.Blast, Enum.Material.Neon },
+		})
+		return built
+	end
 	local imported = placeModel("Rocket", CFrame.new(base), 19, parent)
 	if imported then
 		imported.Name = "Rocket"
