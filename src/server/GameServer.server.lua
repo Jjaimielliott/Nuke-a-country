@@ -3869,7 +3869,7 @@ local function showHeldWeapon(player, id)
 		return
 	end
 	model.Name = "HeldWeapon"
-	model:ScaleTo(model:GetScale() * 0.7)
+	model:ScaleTo(model:GetScale() * (weapon.HoldScale or 1.05))
 	paintBySuffix(model, {
 		Body = { weapon.Body, Enum.Material.Metal },
 		Trim = { weapon.Trim, Enum.Material.Metal },
@@ -3879,10 +3879,12 @@ local function showHeldWeapon(player, id)
 	-- grip sits in the hand: barrel / blade along the arm (forward once the arm is
 	-- raised), the gun's top facing up, its body a bit ahead of and above the fist
 	local bbCF, size = model:GetBoundingBox()
+	-- The meshes run barrel-along +Z out of Blender; spin them so the barrel
+	-- points down the arm rather than back over the shoulder.
 	local grip = hand.CFrame
 		* CFrame.new(0, -hand.Size.Y / 2 - 0.1, 0)
-		* CFrame.Angles(math.rad(-90), 0, 0)
-		* CFrame.new(0, size.Y * 0.2, -size.Z * (weapon.Melee and 0.42 or 0.18))
+		* CFrame.Angles(math.rad(-90), math.pi, 0)
+		* CFrame.new(0, size.Y * 0.2, size.Z * (weapon.Melee and 0.42 or 0.18))
 	model:PivotTo(grip * bbCF:ToObjectSpace(model:GetPivot()))
 	for _, part in ipairs(model:GetDescendants()) do
 		if part:IsA("BasePart") then

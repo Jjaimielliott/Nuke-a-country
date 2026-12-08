@@ -83,12 +83,14 @@ local gui = make("ScreenGui", {
 	DisplayOrder = 5,
 }, player:WaitForChild("PlayerGui"))
 
--- Crosshair: four small bars around the centre
+-- Crosshair: four small bars around the centre. Hidden by default - the
+-- viewmodel does the aiming, so a reticle in the middle just clutters the view.
 local crosshair = make("Frame", {
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.5),
 	Size = UDim2.fromOffset(40, 40),
 	BackgroundTransparency = 1,
+	Visible = false,
 }, gui)
 local bars = {}
 for _, info in ipairs({
@@ -227,7 +229,10 @@ end
 ---------------------------------------------------------------------------
 -- Gun viewmodel (only you see it)
 ---------------------------------------------------------------------------
-local VIEWMODEL_SCALE = 0.55
+local VIEWMODEL_SCALE = 0.82
+-- The meshes come out of Blender barrel-along +Z, but a Roblox camera looks down
+-- -Z, so the whole gun has to be spun to face the way you are aiming.
+local VIEWMODEL_FACE = CFrame.Angles(0, math.pi, 0)
 local function buildViewmodel()
 	local id, weapon = currentWeapon()
 	local model = make("Model", { Name = "Viewmodel" }, workspace.CurrentCamera)
@@ -273,8 +278,10 @@ local function buildViewmodel()
 		centre /= #meshes
 		for _, entry in ipairs(meshes) do
 			local offset = (entry[2] - centre) * VIEWMODEL_SCALE
-			table.insert(parts, { entry[1], CFrame.new(offset) })
-			minZ = math.min(minZ, offset.Z - entry[1].Size.Z / 2)
+			-- spin the whole assembly so the barrel points away from the camera
+			local placed = VIEWMODEL_FACE * CFrame.new(offset)
+			table.insert(parts, { entry[1], placed })
+			minZ = math.min(minZ, placed.Position.Z - entry[1].Size.Z / 2)
 		end
 		front = minZ
 	else
@@ -1124,8 +1131,8 @@ RunService.RenderStepped:Connect(function(dt)
 		local speed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
 		local bob = math.sin(t * (sprinting and 14 or 10)) * math.min(speed / 30, 1) * 0.06
 		local anchor = camera.CFrame
-			* CFrame.new(1.15, -1.1 + bob, -2.6 + recoil * 0.25)
-			* CFrame.Angles(math.rad(recoil * 6), 0, 0)
+			* CFrame.new(0.95, -0.82 + bob, -1.75 + recoil * 0.25)
+			* CFrame.Angles(math.rad(recoil * 6), math.rad(-3), math.rad(2))
 		if reloading() then
 			-- reload: the gun dips and rolls over to swap the mag, then snaps back up
 			local p = math.clamp((t - reloadStart) / math.max(reloadEnd - reloadStart, 0.1), 0, 1)
@@ -1143,7 +1150,7 @@ RunService.RenderStepped:Connect(function(dt)
 			-- blade held up and to the right, sweeps across on a swing
 			local s = math.sin(swing * math.pi)
 			anchor = camera.CFrame
-				* CFrame.new(1.2 - s * 1.6, -1.0 + bob, -2.4 - s * 0.6)
+				* CFrame.new(1.0 - s * 1.6, -0.8 + bob, -1.8 - s * 0.6)
 				* CFrame.Angles(math.rad(25 - s * 50), math.rad(10 + s * 40), math.rad(-20 + s * 60))
 		end
 		for _, entry in ipairs(viewmodel.Parts) do
