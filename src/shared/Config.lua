@@ -232,11 +232,11 @@ Config.WeaponSlots = { "Primary", "Special", "Heavy", "Melee" }
 Config.WeaponSlotKeys = { "1", "2", "3", "4 / V" }
 Config.WeaponOrder = {
 	-- Primary
-	"Ranger", "Thornback", "Vespid", "Halcyon",
+	"Ranger", "Thornback", "Vespid", "Halcyon", "HeliosParticleLance",
 	-- Special
-	"Breaker", "Longwatch", "Sunburst", "RoninEdge",
+	"Breaker", "Longwatch", "Sunburst", "RoninEdge", "AegisRailgun", "BioCorrosiveCannon",
 	-- Heavy
-	"Gravemaker", "Hailbringer", "Redline", "Executioner",
+	"Gravemaker", "Hailbringer", "Redline", "Executioner", "VortexPlasmaCannon",
 	-- Melee
 	"CombatKnife", "PhotonBlade", "PlasmaEdge", "Trident",
 }
@@ -333,8 +333,66 @@ Config.Weapons = {
 		Damage = 155, Pellets = 1, Spread = 0, FireRate = 0.55, Range = 19, Melee = true, Lunge = 85, Cash = 1200000,
 		Body = rgb(52, 62, 72), Trim = rgb(190, 202, 212), Dark = rgb(22, 26, 32), Glow = rgb(70, 255, 205), Tracer = rgb(140, 255, 225),
 	},
+	-- FACTION SIGNATURE WEAPONS ----------------------------------------------
+	-- Faction = only members of that faction (ReplicatedStorage.Factions) can buy, upgrade,
+	-- equip or fire it; the server checks (Config.WeaponAllowed). ModelFrom = temporary look:
+	-- an existing gun's mesh in the faction's colours, used until Weapon_<Id>_* meshes exist
+	-- in ReplicatedStorage > Models (they're picked up automatically, no code change).
+	-- Every number here is free to rebalance.
+	HeliosParticleLance = {
+		Name = "Helios Particle Lance", Slot = "Primary", Class = "Pulse Rifle", Desc = "AXIOM ONLY. Pin-point 2-round particle bursts.",
+		Faction = "Axiom", ModelFrom = "Halcyon",
+		Damage = 22, Pellets = 1, Burst = 2, Spread = 0.004, FireRate = 0.35, Range = 700, Cash = 60000,
+		Body = rgb(232, 236, 242), Trim = rgb(170, 178, 190), Dark = rgb(40, 46, 60), Glow = rgb(70, 150, 255), Tracer = rgb(120, 190, 255),
+	},
+	AegisRailgun = {
+		Name = "Aegis Railgun", Slot = "Special", Class = "Sniper Rifle", Desc = "TERRAN ONLY. Magnetic rail slug: huge range, huge hit.",
+		Faction = "Terran", ModelFrom = "Longwatch",
+		Damage = 130, Pellets = 1, Spread = 0, FireRate = 1.6, Range = 1800, Cash = 120000,
+		Body = rgb(112, 118, 126), Trim = rgb(62, 66, 72), Dark = rgb(30, 32, 36), Glow = rgb(255, 160, 60), Tracer = rgb(255, 200, 120),
+	},
+	BioCorrosiveCannon = {
+		Name = "Bio-Corrosive Cannon", Slot = "Special", Class = "Grenade Launcher", Desc = "ZHA'KARI ONLY. Bursting bio-sac with a wide splash.",
+		Faction = "ZhaKari", ModelFrom = "Sunburst",
+		Damage = 80, Pellets = 1, Spread = 0, FireRate = 1.1, Range = 600, Splash = 18, Cash = 150000,
+		Body = rgb(28, 20, 24), Trim = rgb(130, 20, 34), Dark = rgb(15, 10, 12), Glow = rgb(225, 45, 60), Tracer = rgb(255, 70, 80),
+	},
+	VortexPlasmaCannon = {
+		Name = "Vortex Plasma Cannon", Slot = "Heavy", Class = "Rocket Launcher", Desc = "VEYDRAN ONLY. Spinning plasma orb with a massive blast.",
+		Faction = "Veydran", ModelFrom = "Redline",
+		Damage = 190, Pellets = 1, Spread = 0, FireRate = 2.2, Range = 900, Splash = 28, Cash = 650000,
+		Body = rgb(112, 58, 178), Trim = rgb(176, 136, 226), Dark = rgb(40, 24, 60), Glow = rgb(70, 225, 255), Tracer = rgb(120, 235, 255),
+	},
 }
 Config.WeaponMaxLevel = 20
+
+-- Faction weapons: can this player (data) buy / upgrade / equip / fire it?
+-- Weapons without a Faction are open to everyone. Server-authoritative: the client
+-- only uses this to show the lock.
+function Config.WeaponAllowed(id, data)
+	local weapon = Config.Weapons[id]
+	if not weapon then
+		return false
+	end
+	return weapon.Faction == nil or (type(data) == "table" and data.FactionId == weapon.Faction)
+end
+
+-- Display name of the faction a weapon belongs to (nil = everyone's)
+function Config.WeaponFactionName(id)
+	local weapon = Config.Weapons[id]
+	local faction = weapon and weapon.Faction and Factions.Get(weapon.Faction)
+	return faction and faction.Name or nil
+end
+
+-- Which mesh set to show: the weapon's own Weapon_<Id>_* meshes if they've been imported
+-- into `models` (ReplicatedStorage > Models), else its ModelFrom stand-in.
+function Config.WeaponModelId(id, models)
+	local weapon = Config.Weapons[id]
+	if weapon and weapon.ModelFrom and not (models and models:FindFirstChild("Weapon_" .. id .. "_Body", true)) then
+		return weapon.ModelFrom
+	end
+	return id
+end
 
 -- Old weapon names from earlier saves
 Config.WeaponRenames = { Rifle = "Ranger", Shotgun = "Breaker", Sniper = "Longwatch", Minigun = "Gravemaker", Launcher = "Redline" }

@@ -179,7 +179,7 @@ for order, id in ipairs(Factions.Order) do
 	end
 	label({ Position = UDim2.fromOffset(10, 254), Size = UDim2.new(1, -20, 0, 18), Text = "SIGNATURE WEAPON", TextColor3 = GOLD, TextXAlignment = Enum.TextXAlignment.Left }, card)
 	label({ Position = UDim2.fromOffset(10, 272), Size = UDim2.new(1, -20, 0, 18), Text = faction.SignatureWeapon.Name, TextColor3 = colors.Glow, TextXAlignment = Enum.TextXAlignment.Left }, card)
-	label({ Position = UDim2.fromOffset(10, 291), Size = UDim2.new(1, -20, 0, 14), Text = "coming in a future update", Font = Enum.Font.Gotham, TextColor3 = Color3.fromRGB(140, 140, 150), TextXAlignment = Enum.TextXAlignment.Left }, card)
+	label({ Position = UDim2.fromOffset(10, 291), Size = UDim2.new(1, -20, 0, 14), Text = faction.SignatureWeapon.Status == "Live" and "Members only: Shop > WEAPONS" or "coming in a future update", Font = Enum.Font.Gotham, TextColor3 = Color3.fromRGB(140, 140, 150), TextXAlignment = Enum.TextXAlignment.Left }, card)
 	local badge = label({ AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -8), Size = UDim2.new(1, -20, 0, 24), Text = "", Font = Enum.Font.GothamBlack, TextColor3 = colors.Glow }, card)
 	cards[id] = { Frame = card, Stroke = outline, Badge = badge, Colors = colors }
 

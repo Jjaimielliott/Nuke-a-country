@@ -19,11 +19,13 @@ local PoseRemote = Remotes:WaitForChild("Pose")
 
 local loadout = { "Ranger", "", "", "CombatKnife" } -- Primary, Special, Heavy, Melee
 local weaponLevels = { Ranger = 0, CombatKnife = 0 }
+local faction = { FactionId = "" } -- for Config.WeaponAllowed (matches the server's choice of gun)
 local slot = 1
 local function currentWeapon()
 	local id = loadout[slot]
-	if not id or id == "" or not weaponLevels[id] or not Config.Weapons[id] then
-		id = (loadout[1] ~= "" and weaponLevels[loadout[1]] and Config.Weapons[loadout[1]]) and loadout[1] or "Ranger"
+	if not id or id == "" or not weaponLevels[id] or not Config.Weapons[id] or not Config.WeaponAllowed(id, faction) then
+		local primary = loadout[1]
+		id = (primary ~= "" and weaponLevels[primary] and Config.Weapons[primary] and Config.WeaponAllowed(primary, faction)) and primary or "Ranger"
 	end
 	return id, Config.Weapons[id]
 end
@@ -35,6 +37,9 @@ StateUpdate.OnClientEvent:Connect(function(state)
 	end
 	if state.Weapons then
 		weaponLevels = state.Weapons
+	end
+	if type(state.FactionId) == "string" then
+		faction.FactionId = state.FactionId
 	end
 	if onWeaponChanged and currentWeapon() ~= before then
 		onWeaponChanged()
@@ -238,7 +243,7 @@ local function buildViewmodel()
 	local model = make("Model", { Name = "Viewmodel" }, workspace.CurrentCamera)
 	local parts = {}
 	local folder = ReplicatedStorage:FindFirstChild("Models")
-	local prefix = "Weapon_" .. id .. "_"
+	local prefix = "Weapon_" .. Config.WeaponModelId(id, folder) .. "_" -- stand-in mesh until its own exists
 	local looks = {
 		Body = { weapon.Body, Enum.Material.Metal },
 		Trim = { weapon.Trim, Enum.Material.Metal },

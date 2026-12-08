@@ -3682,8 +3682,10 @@ local function equippedWeapon(player)
 		return "Ranger", 0
 	end
 	local id = data.Loadout[activeSlot[player] or 1]
-	if not id or id == "" or not data.Weapons[id] then
-		id = data.Weapons[data.Loadout[1]] and data.Loadout[1] or "Ranger"
+	-- (faction weapons only fire for their own faction, whatever the loadout says)
+	if not id or id == "" or not data.Weapons[id] or not Config.WeaponAllowed(id, data) then
+		local primary = data.Loadout[1]
+		id = data.Weapons[primary] and Config.WeaponAllowed(primary, data) and primary or "Ranger"
 	end
 	return id, data.Weapons[id] or 0
 end
@@ -3887,7 +3889,7 @@ local function showHeldWeapon(player, id)
 	if not hand or not weapon then
 		return
 	end
-	local prefix = "Weapon_" .. id .. "_"
+	local prefix = "Weapon_" .. Config.WeaponModelId(id, ReplicatedStorage:FindFirstChild("Models")) .. "_" -- stand-in mesh until its own exists
 	local model = assembleModel({ prefix .. "Body", prefix .. "Trim", prefix .. "Dark", prefix .. "Glow" }, hand.CFrame, nil, "center")
 	if not model then
 		return
@@ -4209,6 +4211,10 @@ local function rideNuke(player)
 	local victim, targetPlot = targetPlotFor(player)
 	if not victim then
 		return false, "Pick a player as your TARGET first, then ride a nuke to their island."
+	end
+	if not Config.WeaponAllowed(id, data) then
+		-- faction signature weapon: buy, upgrade and equip are for that faction only
+		return false, "Only the " .. (Config.WeaponFactionName(id) or "right faction") .. " can use the " .. weapon.Name .. "."
 	end
 	local ok, why = canRaid(player, victim)
 	if not ok then

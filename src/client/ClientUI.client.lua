@@ -523,7 +523,7 @@ local weaponRows = {}
 for order, id in ipairs(Config.WeaponOrder) do
 	local weapon = Config.Weapons[id]
 	local weaponRow, title, desc, actionButton, slotButton = makeRow(weaponsList, order, 2)
-	local wp = "Weapon_" .. id .. "_"
+	local wp = "Weapon_" .. Config.WeaponModelId(id, ReplicatedStorage:FindFirstChild("Models")) .. "_"
 	addPreview(weaponRow, title, desc, { wp .. "Body", wp .. "Trim", wp .. "Dark", wp .. "Glow" }, {
 		Body = { weapon.Body, Enum.Material.Metal },
 		Trim = { weapon.Trim, Enum.Material.Metal },
@@ -2017,6 +2017,13 @@ local function refresh()
 			row.Title.Text = weapon.Name
 			row.Action.Text = weapon.Cash > 0 and ("$" .. Config.Format(Config.WeaponPrice(id, state))) or "FREE"
 			row.Action.BackgroundColor3 = state.Cash >= Config.WeaponPrice(id, state) and GREEN or GREY
+			row.Slot.Visible = false
+		end
+		if not Config.WeaponAllowed(id, state) then
+			-- another faction's signature weapon (the server refuses it too)
+			row.Title.Text = weapon.Name .. "  🔒"
+			row.Action.Text = string.upper(Config.WeaponFactionName(id) or "FACTION") .. " ONLY"
+			row.Action.BackgroundColor3 = GREY
 			row.Slot.Visible = false
 		end
 	end
