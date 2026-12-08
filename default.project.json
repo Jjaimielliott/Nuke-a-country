@@ -16,6 +16,9 @@
       },
       "FactionService": {
         "$path": "src/server/FactionService.lua"
+      },
+      "CountryNameService": {
+        "$path": "src/server/CountryNameService.lua"
       }
     },
     "StarterPlayer": {
@@ -28,6 +31,9 @@
         },
         "FactionUI": {
           "$path": "src/client/FactionUI.client.lua"
+        },
+        "CountryNameUI": {
+          "$path": "src/client/CountryNameUI.client.lua"
         }
       }
     },

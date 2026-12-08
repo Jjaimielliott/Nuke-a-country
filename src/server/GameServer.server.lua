@@ -213,6 +213,7 @@ end
 
 local L = {} -- island layout: colours and building spots (relative to the island centre)
 L.FactionService = require(game:GetService("ServerScriptService"):WaitForChild("FactionService")) -- on L: 200-local limit
+L.CountryNameService = require(game:GetService("ServerScriptService"):WaitForChild("CountryNameService"))
 L.OLIVE = Color3.fromRGB(85, 100, 60)
 L.RUST = Color3.fromRGB(110, 60, 35)
 
@@ -391,6 +392,19 @@ local function displayName(player)
 	return player.DisplayName
 end
 
+-- "[Clan] Name of Avalon" for attack / raid messages; just the name until the country is
+-- named and its name has passed the filter
+function L.withCountry(player)
+	local own = L.CountryNameService.DisplayName(player)
+	return own and (displayName(player) .. " of " .. own) or displayName(player)
+end
+
+-- leaderboard row name: adds the country for players on this server
+function L.lbName(userId, name)
+	local own = L.CountryNameService.DisplayForUserId(userId)
+	return own and (name .. " (" .. own .. ")") or name
+end
+
 ---------------------------------------------------------------------------
 -- Buildings: HP, wrecking and repairing
 ---------------------------------------------------------------------------
@@ -536,7 +550,9 @@ local function setPlayerStats(player)
 	stats.Clan.Value = data.Clan ~= "" and data.Clan or "-"
 	local plot = playerPlot[player]
 	if plot and plot.SignLabel then
-		plot.SignLabel.Text = displayName(player) .. "'s " .. Config.Country(data).Name
+		local own = L.CountryNameService.DisplayName(player) -- filtered; nil until named and checked
+		plot.SignLabel.Text = own and (own .. "\n" .. displayName(player) .. "  •  " .. Config.Country(data).Name)
+			or (displayName(player) .. "'s " .. Config.Country(data).Name)
 	end
 end
 
@@ -569,7 +585,8 @@ local function buildState(player)
 				Tier = otherData.Upgrades.CountrySize + 1,
 				Origin = otherPlot.Origin,
 				IslandSize = otherPlot.IslandSize or Config.IslandSize,
-				Country = Config.Country(otherData).Name,
+				Country = L.CountryNameService.DisplayName(other) or Config.Country(otherData).Name, -- their name, else the tier
+				TierName = Config.Country(otherData).Name,
 				Intercept = Config.InterceptChance(otherData),
 			})
 		end
@@ -665,6 +682,8 @@ local function buildState(player)
 		EquippedTurret = data.EquippedTurret,
 		Faction = L.FactionService.ClientState(data),
 		FactionId = data.FactionId, -- lets Config's price formulas match the server on the client
+		-- the player's own country name (CountryName above is the tier name, e.g. "Pebble Isle")
+		OwnCountry = L.CountryNameService.ClientState(player, data),
 	}
 	if extraState then
 		extraState(player, state)
@@ -2813,7 +2832,7 @@ local function hitCountry(attacker, targetPlot, position, amount, skin, building
 			attackerData.Uranium += Config.NukeHitUranium
 		end
 		lastAttacker[victim] = attacker
-		fire(R.NukedByRemote, victim, displayName(attacker))
+		fire(R.NukedByRemote, victim, L.withCountry(attacker))
 		refresh(victim)
 	end
 	if playerData[attacker] then
@@ -2854,7 +2873,7 @@ local function fireNuke(player, from, targetPlot, payout, cam, rider)
 		if victimData and isWorking(targetPlot, "AirDefense") then
 			chance = Config.InterceptChanceVs(data, victimData)
 		end
-		fire(R.IncomingRemote, victim, control.Id, displayName(player), duration * Config.ShootDownWindow)
+		fire(R.IncomingRemote, victim, control.Id, L.withCountry(player), duration * Config.ShootDownWindow)
 	end
 	local hit = flyArc({
 		From = from,
@@ -3472,7 +3491,7 @@ local function beginRaid(attacker, victim, landing)
 			fire(R.Notify, attacker, string.format("Their turrets (power %d) out-gunned your boat (power %d)! You landed hurt. Upgrade your Raid Boat.", defense, boatPower))
 		end
 	end
-	fire(R.Notify, victim, "⚠ " .. displayName(attacker) .. " landed on your base! Defend it!")
+	fire(R.Notify, victim, "⚠ " .. L.withCountry(attacker) .. " landed on your base! Defend it!")
 	fire(R.Notify, attacker, "Landed! PLUNDER the Bank, Reactor and Launch Control (hold E). Return Home when done.")
 	refresh(attacker)
 	refresh(victim)
@@ -3506,7 +3525,7 @@ local function startBoatRaid(attacker, victim)
 		weldModel(boatModel, boat)
 	end
 	make("Fire", { Size = 3, Heat = 0, Color = Color3.fromRGB(200, 230, 255) }, boat)
-	fire(R.Notify, attacker, "Sailing to " .. displayName(victim) .. "'s base...")
+	fire(R.Notify, attacker, "Sailing to " .. L.withCountry(victim) .. "...")
 
 	task.spawn(function()
 		local startTime = os.clock()
@@ -3585,7 +3604,7 @@ local function onPlunder(plot, id, who)
 		endRaid(
 			plot,
 			"RAID COMPLETE! You plundered $" .. Config.Format(plot.PlunderTotal) .. "!",
-			displayName(who) .. " plundered your base!"
+			L.withCountry(who) .. " plundered your base!"
 		)
 	end
 end
@@ -4203,7 +4222,7 @@ local function rideNuke(player)
 	riding[player] = true
 	local root = aliveRoot(player)
 	root.Anchored = true
-	fire(R.Notify, victim, "⚠ " .. displayName(player) .. " is RIDING A NUKE to your island!")
+	fire(R.Notify, victim, "⚠ " .. L.withCountry(player) .. " is RIDING A NUKE to your island!")
 	local payout = math.floor(payoutFor(player) * 1.25)
 	task.spawn(function()
 		local hit, landing = fireNuke(player, plot.Pads[1].Top + Vector3.new(0, 4, 0), targetPlot, payout, false, true)
@@ -4825,6 +4844,7 @@ local function loadData(player)
 		end
 	end
 	L.FactionService.SanitizeData(data) -- old saves have no faction: stays "" (unassigned)
+	L.CountryNameService.SanitizeData(data) -- old saves have no country name: stays "" (they can name it)
 	return data, true
 end
 
@@ -5657,6 +5677,7 @@ local function onPlayerAdded(player)
 
 	pendingMessage[player] = applyOfflineEarnings(data)
 	playerData[player] = data
+	L.CountryNameService.PlayerLoaded(player) -- re-filters a saved country name before anyone sees it
 	local plot = buildPlot(player, index, data)
 	playerPlot[player] = plot
 	L.setupPlot(player, plot, data)
@@ -6212,6 +6233,28 @@ R.FactionRemote.OnServerInvoke = function(player, action, arg)
 	return L.FactionService.HandleRemote(player, action, arg)
 end
 
+-- Country names: CountryNameService validates and filters; the name lives in playerData
+-- and is saved like everything else, plus an immediate save when it's chosen.
+L.CountryNameService.Init({
+	GetData = function(p)
+		return playerData[p]
+	end,
+	CanSave = function(p)
+		return store ~= nil and not noSave[p]
+	end,
+	AllowUnsaved = RunService:IsStudio(),
+	OnChanged = function(p)
+		task.spawn(saveData, p)
+	end,
+	OnShownChanged = function()
+		refreshAll() -- island sign, and every player's target list
+	end,
+})
+R.CountryNameRemote = newRemote("RemoteFunction", "CountryName")
+R.CountryNameRemote.OnServerInvoke = function(player, action, text)
+	return L.CountryNameService.HandleRemote(player, action, text)
+end
+
 ---------------------------------------------------------------------------
 -- Progression: daily rewards, daily quests, tutorial, war mode, leaderboards
 ---------------------------------------------------------------------------
@@ -6724,7 +6767,7 @@ local function localRows(kind)
 		end
 	else
 		for player, data in pairs(playerData) do
-			table.insert(rows, { Name = player.DisplayName or player.Name, Value = kind.Value(data) })
+			table.insert(rows, { Name = L.lbName(player.UserId, player.DisplayName or player.Name), Value = kind.Value(data) })
 		end
 	end
 	table.sort(rows, function(a, b)
@@ -6771,7 +6814,7 @@ local function refreshLeaderboards()
 			if ok and pages then
 				rows = {}
 				for _, entry in ipairs(pages:GetCurrentPage()) do
-					local name = kind.Clan and entry.key or nameFor(tonumber(entry.key) or 0)
+					local name = kind.Clan and entry.key or L.lbName(tonumber(entry.key) or 0, nameFor(tonumber(entry.key) or 0))
 					table.insert(rows, { Name = name, Value = entry.value })
 				end
 			end

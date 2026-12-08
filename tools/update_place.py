@@ -17,6 +17,8 @@ SCRIPTS = {
     ("ModuleScript", "Factions"): ROOT / "src/shared/Factions.lua",
     ("ModuleScript", "FactionService"): ROOT / "src/server/FactionService.lua",
     ("LocalScript", "FactionUI"): ROOT / "src/client/FactionUI.client.lua",
+    ("ModuleScript", "CountryNameService"): ROOT / "src/server/CountryNameService.lua",
+    ("LocalScript", "CountryNameUI"): ROOT / "src/client/CountryNameUI.client.lua",
 }
 
 

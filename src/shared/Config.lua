@@ -590,6 +590,43 @@ function Config.TroopDefensePower(data)
 	return 20 * data.Upgrades.TroopTurrets + 3 * data.Upgrades.Soldiers
 end
 
+---------------------------------------------------------------------------
+-- Player country names. Named once for free; a paid rename is planned but not live.
+-- The server (CountryNameService) re-checks everything and filters with TextService;
+-- Config.CleanCountryName is shared so the naming window can show problems as you type.
+---------------------------------------------------------------------------
+Config.CountryNameMin = 3
+Config.CountryNameMax = 20
+Config.CountryRenameEnabled = false -- future paid rename: keep false until it's built
+
+-- Tidies a typed name (trims, single spaces) and says what's wrong with it, if anything.
+-- Returns name, problem (problem = nil means the format is fine).
+function Config.CleanCountryName(text)
+	if type(text) ~= "string" then
+		return "", "Type a name for your country."
+	end
+	if #text > 200 then
+		return "", "That name is too long."
+	end
+	local name = text:gsub("%s+", " ")
+	name = name:gsub("^ ", "")
+	name = name:gsub(" $", "")
+	if #name < Config.CountryNameMin then
+		return name, string.format("Use at least %d characters.", Config.CountryNameMin)
+	end
+	if #name > Config.CountryNameMax then
+		return name, string.format("Use %d characters or fewer.", Config.CountryNameMax)
+	end
+	-- letters and numbers, with single spaces, apostrophes or hyphens between them
+	if not name:match("^[%w][%w '%-]*[%w]$") or name:find("[ '%-][ '%-]") then
+		return name, "Use letters and numbers, with single spaces, ' or - between words."
+	end
+	if not name:find("%a") then
+		return name, "Include at least one letter."
+	end
+	return name, nil
+end
+
 Config.CountrySkinOrder = { "Grassland", "Desert", "Arctic", "Volcano", "NeonCity" }
 Config.CountrySkins = {
 	Grassland = { Name = "Grassland", Rarity = "Common", Ground = Color3.fromRGB(110, 160, 80), Material = Enum.Material.Grass, Buildings = { Color3.fromRGB(220, 220, 210), Color3.fromRGB(190, 200, 215), Color3.fromRGB(230, 205, 160), Color3.fromRGB(170, 175, 185) }, BuildingMaterial = Enum.Material.SmoothPlastic },
@@ -696,6 +733,10 @@ function Config.DefaultData()
 		FactionId = "", -- "" = not picked yet (see ReplicatedStorage.Factions)
 		FactionJoinedAt = 0, -- os.time() of the pick (for a future switching cooldown)
 		FactionSwitches = 0, -- times switched (for a future rising switch cost)
+		CountryName = "", -- the player's own name for their country ("" = not named yet).
+		-- Not the tier name: Config.Countries / Upgrades.CountrySize stay the progression.
+		CountryNamedAt = 0, -- os.time() it was named (for a future rename cooldown)
+		CountryRenames = 0, -- paid renames used (future feature)
 		Session = nil, -- { Job, Time } server lock so two servers never overwrite each other
 	}
 end
