@@ -212,6 +212,7 @@ local function rocketSkin(player)
 end
 
 local L = {} -- island layout: colours and building spots (relative to the island centre)
+L.FactionService = require(game:GetService("ServerScriptService"):WaitForChild("FactionService")) -- on L: 200-local limit
 L.OLIVE = Color3.fromRGB(85, 100, 60)
 L.RUST = Color3.fromRGB(110, 60, 35)
 
@@ -662,6 +663,8 @@ local function buildState(player)
 		EquippedArmor = data.EquippedArmor,
 		NukesPerLaunch = Config.NukesPerLaunch(data),
 		EquippedTurret = data.EquippedTurret,
+		Faction = L.FactionService.ClientState(data),
+		FactionId = data.FactionId, -- lets Config's price formulas match the server on the client
 	}
 	if extraState then
 		extraState(player, state)
@@ -1823,14 +1826,14 @@ updatePadLabels = function(plot, data)
 			label.Text = string.format("%s  Lv %d\nRank up to unlock more", info.Name, level)
 		elseif id == "Reactor" then
 			local now = Config.ReactorPerSecond(data)
-			local nextData = { Upgrades = { Reactor = level + 1 }, Rebirths = data.Rebirths }
+			local nextData = { Upgrades = { Reactor = level + 1 }, Rebirths = data.Rebirths, FactionId = data.FactionId }
 			local gain = Config.ReactorPerSecond(nextData) - now
 			label.Text = string.format(
 				"Reactor  Lv %d/%d  (+$%s/s)\n$%s  |  R$%d",
 				level,
 				max,
 				Config.Format(gain),
-				Config.Format(Config.UpgradeCost(id, level)),
+				Config.Format(Config.UpgradeCost(id, level, data)),
 				Config.RobuxUpgradePrice("Upgrade", id, level)
 			)
 		else
@@ -1838,7 +1841,7 @@ updatePadLabels = function(plot, data)
 				"%s  Lv %d\n$%s  |  R$%d",
 				info.Name,
 				level,
-				Config.Format(Config.UpgradeCost(id, level)),
+				Config.Format(Config.UpgradeCost(id, level, data)),
 				Config.RobuxUpgradePrice("Upgrade", id, level)
 			)
 		end
@@ -1849,7 +1852,7 @@ updatePadLabels = function(plot, data)
 	for id, prompts in pairs(plot.PadPrompts or {}) do
 		local level = data.Upgrades[id]
 		local maxed = level >= Config.UpgradeMax(id, data)
-		prompts.Cash.ActionText = maxed and "MAX" or ("Upgrade  $" .. Config.Format(Config.UpgradeCost(id, level)))
+		prompts.Cash.ActionText = maxed and "MAX" or ("Upgrade  $" .. Config.Format(Config.UpgradeCost(id, level, data)))
 		prompts.Cash.ObjectText = Config.Upgrades[id].Name .. "  Lv " .. level
 		prompts.RobuxLabel.Text = maxed and "MAX" or ("R$" .. Config.RobuxUpgradePrice("Upgrade", id, level) .. " (click)")
 	end
@@ -4138,10 +4141,11 @@ R.WeaponRemote.OnServerInvoke = function(player, action, id)
 		if data.Weapons[id] then
 			return false, "You already own it."
 		end
-		if data.Cash < weapon.Cash then
+		local price = Config.WeaponPrice(id, data)
+		if data.Cash < price then
 			return false, "Not enough cash."
 		end
-		data.Cash -= weapon.Cash
+		data.Cash -= price
 		data.Weapons[id] = 0
 		data.Loadout[slot] = id -- new toys go straight into your hands
 	elseif action == "Upgrade" then
@@ -4152,7 +4156,7 @@ R.WeaponRemote.OnServerInvoke = function(player, action, id)
 		if level >= Config.WeaponMaxLevel then
 			return false, "Already maxed out!"
 		end
-		local cost = Config.WeaponUpgradeCost(id, level)
+		local cost = Config.WeaponUpgradeCost(id, level, data)
 		if data.Cash < cost then
 			return false, "Not enough cash."
 		end
@@ -4248,7 +4252,7 @@ local function buySkill(player, id, currency)
 	if false then -- (silos come from rank / Robux now, not the Salvo skill)
 		return false, string.format("Reach Rank %d to build another nuke station.", (level + 1) * 5)
 	end
-	local cost = Config.SkillCost(id, level)
+	local cost = Config.SkillCost(id, level, data)
 	if data.Cash < cost then
 		return false, "Not enough cash. Upgrade your Reactor!"
 	end
@@ -4378,7 +4382,7 @@ function L.applyRobuxUpgrade(player)
 	else
 		-- reuse the normal upgrade path for rebuilding, at no cash cost
 		local id = pending.Id
-		local cost = Config.UpgradeCost(id, data.Upgrades[id])
+		local cost = Config.UpgradeCost(id, data.Upgrades[id], data) -- same price buyUpgrade charges
 		data.Cash += cost
 		buyUpgrade(player, id, "Cash")
 	end
@@ -4577,7 +4581,7 @@ buyUpgrade = function(player, id, currency)
 	if id == "AATurrets" and level >= Config.MaxAATurrets(data.Rank) then
 		return false, string.format("Reach Rank %d to unlock another anti-air turret.", level * 3)
 	end
-	local cost = Config.UpgradeCost(id, level)
+	local cost = Config.UpgradeCost(id, level, data)
 	if data.Cash < cost then
 		return false, "Not enough cash."
 	end
@@ -4820,6 +4824,7 @@ local function loadData(player)
 			data.EquippedArmor = saved.EquippedArmor
 		end
 	end
+	L.FactionService.SanitizeData(data) -- old saves have no faction: stays "" (unassigned)
 	return data, true
 end
 
@@ -5461,10 +5466,11 @@ R.ArmorRemote.OnServerInvoke = function(player, action, id)
 		if level then
 			return false, "You already own it."
 		end
-		if data.Cash < armor.Cash then
+		local price = Config.ArmorPrice(id, data)
+		if data.Cash < price then
 			return false, "Not enough cash."
 		end
-		data.Cash -= armor.Cash
+		data.Cash -= price
 		data.Armors[id] = 0
 		data.EquippedArmor = id
 	elseif action == "Upgrade" then
@@ -5474,7 +5480,7 @@ R.ArmorRemote.OnServerInvoke = function(player, action, id)
 		if level >= Config.ArmorMaxLevel then
 			return false, "Maxed out!"
 		end
-		local cost = Config.ArmorUpgradeCost(id, level)
+		local cost = Config.ArmorUpgradeCost(id, level, data)
 		if data.Cash < cost then
 			return false, "Not enough cash."
 		end
@@ -6091,6 +6097,26 @@ R.HelloRemote.OnServerInvoke = function(player)
 	local message = pendingMessage[player]
 	pendingMessage[player] = nil
 	return buildState(player), message
+end
+
+-- Factions: FactionService owns the rules; the save stays in playerData and the
+-- normal autosave / leave save, plus an immediate save when a faction is picked.
+L.FactionService.Init({
+	GetData = function(p)
+		return playerData[p]
+	end,
+	CanSave = function(p)
+		return store ~= nil and not noSave[p]
+	end,
+	AllowUnsaved = RunService:IsStudio(), -- test the picker in Studio without API access
+	OnChanged = function(p)
+		refresh(p)
+		task.spawn(saveData, p)
+	end,
+})
+R.FactionRemote = newRemote("RemoteFunction", "Faction")
+R.FactionRemote.OnServerInvoke = function(player, action, arg)
+	return L.FactionService.HandleRemote(player, action, arg)
 end
 
 ---------------------------------------------------------------------------

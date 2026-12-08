@@ -3,6 +3,14 @@
 
 local Config = {}
 
+-- Faction bonuses (ReplicatedStorage.Factions). A cost/production formula below takes
+-- an optional save table (or the client's state); without one, or with no faction, or
+-- while the stat is inactive, the modifier is exactly 1 and the number is unchanged.
+local Factions = require(script.Parent:WaitForChild("Factions"))
+function Config.FactionModifier(data, stat)
+	return type(data) == "table" and Factions.Modifier(data.FactionId, stat) or 1
+end
+
 Config.SaveKey = "NukeACountry_v1" -- change this to wipe everyone's saves
 Config.MaxPlots = 10 -- set Max Players to 10 in Game Settings to match
 Config.StudioDemoBots = true -- fill empty plots with bot countries when testing in Studio
@@ -336,9 +344,14 @@ function Config.WeaponSlotIndex(id)
 	return weapon and table.find(Config.WeaponSlots, weapon.Slot)
 end
 
-function Config.WeaponUpgradeCost(id, level)
+function Config.WeaponUpgradeCost(id, level, data)
 	local base = math.max(Config.Weapons[id].Cash or 0, 2000)
-	return math.floor(base * 0.5 * (1.6 ^ level))
+	return math.floor(base * 0.5 * (1.6 ^ level) * Config.FactionModifier(data, "MilitaryManufacturingCost"))
+end
+
+-- Cash price to unlock a weapon (faction: military manufacturing)
+function Config.WeaponPrice(id, data)
+	return math.floor((Config.Weapons[id].Cash or 0) * Config.FactionModifier(data, "MilitaryManufacturingCost"))
 end
 
 function Config.WeaponDamage(id, level)
@@ -556,9 +569,14 @@ Config.ArmorRarity = {
 	Mjolnir = { "Exotic", Color3.fromRGB(255, 215, 60) },
 	EnergyShield = { "Transcendent", Color3.fromRGB(90, 230, 255) },
 }
-function Config.ArmorUpgradeCost(id, level)
+function Config.ArmorUpgradeCost(id, level, data)
 	local base = math.max(Config.Armors[id].Cash, 20e3)
-	return math.floor(base * 0.4 * (1.7 ^ level))
+	return math.floor(base * 0.4 * (1.7 ^ level) * Config.FactionModifier(data, "MilitaryManufacturingCost"))
+end
+
+-- Cash price to unlock an armour set (faction: military manufacturing)
+function Config.ArmorPrice(id, data)
+	return math.floor(Config.Armors[id].Cash * Config.FactionModifier(data, "MilitaryManufacturingCost"))
 end
 
 -- Raids: when you land, the boat fights their anti-troop turrets and soldiers.
@@ -675,6 +693,9 @@ function Config.DefaultData()
 		EquippedFloor = "Default",
 		EquippedTurret = "Bulwark",
 		Buildings = {}, -- [building id] = { HP, Wrecked } so damage carries over
+		FactionId = "", -- "" = not picked yet (see ReplicatedStorage.Factions)
+		FactionJoinedAt = 0, -- os.time() of the pick (for a future switching cooldown)
+		FactionSwitches = 0, -- times switched (for a future rising switch cost)
 		Session = nil, -- { Job, Time } server lock so two servers never overwrite each other
 	}
 end
@@ -682,9 +703,10 @@ end
 ---------------------------------------------------------------------------
 -- Formulas
 ---------------------------------------------------------------------------
-function Config.UpgradeCost(id, level)
+-- data (optional): the buyer, for the faction building-cost modifier
+function Config.UpgradeCost(id, level, data)
 	local u = Config.Upgrades[id]
-	return math.floor(u.BaseCost * (u.Growth ^ level))
+	return math.floor(u.BaseCost * (u.Growth ^ level) * Config.FactionModifier(data, "BuildingCost"))
 end
 
 function Config.GemCost(id, level)
@@ -711,9 +733,12 @@ local function skillBaseCost(id, level)
 	return s.BaseCost * (s.Growth ^ level)
 end
 
-function Config.SkillCost(id, level)
+-- data (optional): the buyer. "Advanced research" = any skill that needs another
+-- skill first (everything past the root of the tree) for the faction modifier.
+function Config.SkillCost(id, level, data)
 	local s = Config.Skills[id]
-	return math.floor(s.BaseCost * Config.SkillCashScale * (s.Growth ^ (level * 1.6)))
+	local modifier = #s.Requires > 0 and Config.FactionModifier(data, "AdvancedResearchCost") or 1
+	return math.floor(s.BaseCost * Config.SkillCashScale * (s.Growth ^ (level * 1.6)) * modifier)
 end
 
 function Config.SkillGemCost(id, level)
@@ -827,7 +852,7 @@ function Config.Cooldown(data)
 end
 
 function Config.ReactorPerSecond(data)
-	return Config.ReactorBase(data.Upgrades.Reactor) * Config.RebirthMultiplier(data)
+	return Config.ReactorBase(data.Upgrades.Reactor) * Config.RebirthMultiplier(data) * Config.FactionModifier(data, "EnergyProduction")
 end
 
 function Config.BankCapacity(data)

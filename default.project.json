@@ -5,11 +5,17 @@
     "ReplicatedStorage": {
       "Config": {
         "$path": "src/shared/Config.lua"
+      },
+      "Factions": {
+        "$path": "src/shared/Factions.lua"
       }
     },
     "ServerScriptService": {
       "GameServer": {
         "$path": "src/server/GameServer.server.lua"
+      },
+      "FactionService": {
+        "$path": "src/server/FactionService.lua"
       }
     },
     "StarterPlayer": {
@@ -19,6 +25,9 @@
         },
         "CombatController": {
           "$path": "src/client/CombatController.client.lua"
+        },
+        "FactionUI": {
+          "$path": "src/client/FactionUI.client.lua"
         }
       }
     },

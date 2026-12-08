@@ -12,6 +12,11 @@ SCRIPTS = {
     ("Script", "GameServer"): ROOT / "src/server/GameServer.server.lua",
     ("LocalScript", "ClientUI"): ROOT / "src/client/ClientUI.client.lua",
     ("LocalScript", "CombatController"): ROOT / "src/client/CombatController.client.lua",
+    # Faction system. This tool only replaces scripts that already exist in the place,
+    # so the first time these must come in through Rojo (or be added by hand in Studio).
+    ("ModuleScript", "Factions"): ROOT / "src/shared/Factions.lua",
+    ("ModuleScript", "FactionService"): ROOT / "src/server/FactionService.lua",
+    ("LocalScript", "FactionUI"): ROOT / "src/client/FactionUI.client.lua",
 }
 
 
@@ -49,7 +54,10 @@ def main(place: Path) -> None:
     )
     missing = set(SCRIPTS) - done
     if missing:
-        sys.exit(f"Scripts not found in {place}: {sorted(missing)}")
+        sys.exit(
+            f"Scripts not found in {place}: {sorted(missing)}. Nothing was written. "
+            "Sync once with Rojo (or add them in Studio) so every script exists, then run this again."
+        )
     place.write_text(xml, encoding="utf-8")
     print(f"Updated {len(done)} scripts in {place}")
 

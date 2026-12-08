@@ -385,6 +385,7 @@ outline(raidButton, PANEL, 2)
 -- Side buttons
 ---------------------------------------------------------------------------
 local side = make("Frame", {
+	Name = "SideLinks", -- FactionUI adds its link here
 	AnchorPoint = Vector2.new(0, 1),
 	Position = UDim2.new(0, 14, 1, -16),
 	Size = UDim2.fromOffset(150, 330),
@@ -764,14 +765,14 @@ do
 			local armor = Config.Armors[id]
 			local level = state.Armors and state.Armors[id]
 			local shield = Config.ArmorShield(id, level or 0)
-			row.Desc.Text = string.format("%s  •  +%d shield in raids%s", string.upper(Config.ArmorRarity[id][1]), shield, level and "" or ("  •  $" .. Config.Format(armor.Cash)))
+			row.Desc.Text = string.format("%s  •  +%d shield in raids%s", string.upper(Config.ArmorRarity[id][1]), shield, level and "" or ("  •  $" .. Config.Format(Config.ArmorPrice(id, state))))
 			if level then
 				row.Title.Text = string.format("%s  (Lv %d/%d)", armor.Name, level, Config.ArmorMaxLevel)
 				if level >= Config.ArmorMaxLevel then
 					row.Action.Text = "MAX"
 					row.Action.BackgroundColor3 = GREY
 				else
-					local cost = Config.ArmorUpgradeCost(id, level)
+					local cost = Config.ArmorUpgradeCost(id, level, state)
 					row.Action.Text = "UP $" .. Config.Format(cost)
 					row.Action.BackgroundColor3 = state.Cash >= cost and GREEN or GREY
 				end
@@ -781,8 +782,8 @@ do
 				row.Equip.Visible = true
 			else
 				row.Title.Text = armor.Name
-				row.Action.Text = "BUY $" .. Config.Format(armor.Cash)
-				row.Action.BackgroundColor3 = state.Cash >= armor.Cash and GREEN or GREY
+				row.Action.Text = "BUY $" .. Config.Format(Config.ArmorPrice(id, state))
+				row.Action.BackgroundColor3 = state.Cash >= Config.ArmorPrice(id, state) and GREEN or GREY
 				row.Equip.Visible = false
 			end
 		end
@@ -1483,7 +1484,7 @@ local function refreshSkills()
 			node.Gem.BackgroundColor3 = GREY
 			node.Stroke.Color = GREY
 		else
-			local cost = Config.SkillCost(id, level)
+			local cost = Config.SkillCost(id, level, state)
 			node.Desc.Text = skill.Desc
 			node.Uranium.Text = "$" .. Config.Format(cost)
 			node.Gem.Text = "R$ " .. Config.RobuxUpgradePrice("Skill", id, level)
@@ -1971,7 +1972,7 @@ local function refresh()
 			row.Cash.BackgroundColor3 = GREY
 			row.Gem.BackgroundColor3 = GREY
 		else
-			local cost = Config.UpgradeCost(id, level)
+			local cost = Config.UpgradeCost(id, level, state)
 			row.Cash.Text = "$" .. Config.Format(cost)
 			row.Gem.Text = "R$ " .. Config.RobuxUpgradePrice("Upgrade", id, level)
 			row.Cash.BackgroundColor3 = state.Cash >= cost and GREEN or GREY
@@ -2004,7 +2005,7 @@ local function refresh()
 				row.Action.Text = "MAX"
 				row.Action.BackgroundColor3 = GREY
 			else
-				local cost = Config.WeaponUpgradeCost(id, level)
+				local cost = Config.WeaponUpgradeCost(id, level, state)
 				row.Action.Text = "UP $" .. Config.Format(cost)
 				row.Action.BackgroundColor3 = state.Cash >= cost and GREEN or GREY
 			end
@@ -2014,8 +2015,8 @@ local function refresh()
 			row.Slot.Visible = true
 		else
 			row.Title.Text = weapon.Name
-			row.Action.Text = weapon.Cash > 0 and ("$" .. Config.Format(weapon.Cash)) or "FREE"
-			row.Action.BackgroundColor3 = state.Cash >= weapon.Cash and GREEN or GREY
+			row.Action.Text = weapon.Cash > 0 and ("$" .. Config.Format(Config.WeaponPrice(id, state))) or "FREE"
+			row.Action.BackgroundColor3 = state.Cash >= Config.WeaponPrice(id, state) and GREEN or GREY
 			row.Slot.Visible = false
 		end
 	end
