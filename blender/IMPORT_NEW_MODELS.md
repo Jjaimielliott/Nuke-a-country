@@ -13,9 +13,11 @@ finds meshes by name anywhere under `Models`).
 | `TurretsNew.fbx` | 50 AA turret sets: 5 types × 10 tiers | all `Bulwark_T*`, `Ripper_T*`, `Hailstorm_T*`, `Warden_T*`, `Flak_T*` |
 | `TroopTurretNew.fbx` | anti-personnel sentry (`TroopTurret_Base_*`, `TroopTurret_Head_*`) | the old `TroopTurret_*` |
 | `SoldiersNew.fbx` | 4 troop ranks, split into limbs (see below) | the old `Soldier_Body/Trim/Dark/Skin` |
+| `Weapons3.fbx` | all 15 weapons (`Weapon_<id>_<Body\|Trim\|Dark\|Glow>`) | every `Weapon_*` mesh, **including the ones from `RangerNew.fbx`** |
 | `Boats.fbx` | 10 warship tiers (still not imported) | all `Boat_T*` |
 
-`PlasmaTurret.fbx`, `RailgunTurret.fbx`, `RangerNew.fbx` are already in. `BossShip.fbx`
+`PlasmaTurret.fbx` and `RailgunTurret.fbx` are already in. `RangerNew.fbx` and the old
+`Weapons.fbx` are superseded by `Weapons3.fbx` — delete their `Weapon_*` meshes first. `BossShip.fbx`
 is superseded — the Harbinger now comes from `Aliens2.fbx`, so delete the old
 `Alien_Harbinger_*` meshes before importing or you'll have two of each.
 
@@ -75,3 +77,18 @@ Nothing is textured. The game paints every part by the suffix of its name
 Handled in code, not in the model: `L.animateGlow` picks up every Neon part on an imported
 ship and runs it on a shared loop — a slow breathing pulse, plus every 7th part as a strobe
 chasing nose to tail. Nothing to set up at import time.
+
+## Weapons
+
+`Weapons3.fbx` holds all fifteen, each as four meshes named
+`Weapon_<id>_<Body|Trim|Dark|Glow>`. They are modelled barrel-forward along +Y with the
+bore roughly on the Z centreline, which is what the hand pose expects.
+
+Built from a shared parts library (`gunlib.py`) so they look like one armoury: Picatinny
+rails with individual cross slots, M-LOK handguards, fluted barrels, muzzle brakes with
+ports, charging handles, ejection ports with deflectors, selector switches, trigger groups
+with real guards, checkered grip panels, flared magwells, magazines with witness windows
+and floor plates, buffer tubes with adjustment notches, scopes with turrets and knurling,
+bipods, sling loops and screws throughout.
+
+Counts run 1.8k (combat knife) to 18k (Ranger), against a few hundred to ~3k before.
