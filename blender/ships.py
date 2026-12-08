@@ -339,6 +339,49 @@ def bloom(S):
 def mil_hull(S, sections, n=14):
     body(S["Hull"], sections, n=n)
 
+def mil_plating(S, y0, y1, W, H, Z, rows=12, corner=0.2, n=16):
+    """Heavy slab armour: big rectangular plates with raised rims and recessed
+    seams between them, the way a warship's belt armour reads up close."""
+    for k in range(rows):
+        a = y0 + (y1 - y0) * k / rows
+        b = y0 + (y1 - y0) * (k + 0.86) / rows
+        lift = 0.1 + 0.16 * math.sin((k + 1) / (rows + 1) * math.pi)
+        for a0, a1 in ((0.10, 1.42), (1.72, math.pi - 1.72), (math.pi - 1.42, math.pi - 0.10),
+                       (math.pi + 0.18, 2 * math.pi - 0.18)):
+            if a1 <= a0:
+                continue
+            shell_plate(S["Hull"], a, b, W, H, Z, a0, a1, thick=0.3, out=lift, n=max(4, int((a1 - a0) * 7)), m=3, corner=corner)
+            plate_edge(S, b - 0.1, W, H, Z, a0 + 0.03, a1 - 0.03, lift + 0.32, n=max(4, int((a1 - a0) * 7)), corner=corner, size=(0.36, 0.5, 0.36))
+        # recessed seam strip between plates
+        for sx in (-1, 1):
+            S["Dark"].box((0.4, (y1 - y0) / rows * 0.14, H(a) * 1.4), (sx * W(a) * 1.0, b + 0.1, Z(a)), bevel=0.05)
+
+def hull_greebles(S, y0, y1, W, H, Z, seed=1, rows=10):
+    """vents, hatches, ladders, lifeboat pods and aerials over the plating"""
+    rng = random.Random(seed)
+    for sx in (-1, 1):
+        for k in range(rows):
+            y = y0 + (y1 - y0) * (k + 0.5) / rows
+            w, h = W(y), H(y)
+            kind = rng.random()
+            if kind < 0.3:      # louvred vent
+                for m in range(4):
+                    S["Dark"].box((0.34, 1.6, 0.2), (sx * (w + 0.4), y, Z(y) + 0.9 - m * 0.45), bevel=0.04)
+                S["Trim"].box((0.3, 2.0, 2.3), (sx * (w + 0.26), y, Z(y) + 0.25), bevel=0.08)
+            elif kind < 0.55:   # armoured hatch
+                S["Dark"].cyl(0.75, 0.75, 0.42, (sx * (w + 0.3), y, Z(y) + rng.uniform(-1, 1.4)), axis='X', segs=16)
+                S["Trim"].cyl(0.9, 0.9, 0.2, (sx * (w + 0.2), y, Z(y) + rng.uniform(-1, 1.4)), axis='X', segs=16)
+            elif kind < 0.78:   # lifeboat pod in a cradle
+                S["Dark"].cyl(0.6, 0.45, 2.6, (sx * (w + 0.8), y, Z(y) + 1.2), axis='Y', segs=14)
+                S["Trim"].box((0.7, 0.4, 1.5), (sx * (w + 0.8), y - 0.8, Z(y) + 0.5), bevel=0.08)
+                S["Glow"].box((0.2, 0.25, 0.25), (sx * (w + 1.2), y + 1.1, Z(y) + 1.2))
+            else:               # ladder run + handrail
+                for m in range(6):
+                    S["Trim"].box((0.26, 0.16, 0.16), (sx * (w + 0.3), y, Z(y) - 1.6 + m * 0.55))
+                S["Trim"].box((0.22, 0.14, 3.2), (sx * (w + 0.45), y - 0.3, Z(y) - 0.2))
+            if k % 3 == 0:
+                S["Glow"].box((0.22, 0.4, 0.3), (sx * (w + 0.4), y + 1.4, Z(y) + 1.9))
+
 def deck_block(S, y, L, w, h, z, windows=True):
     S["Hull"].box((w * 2, L, h), (0, y, z), bevel=0.35)
     S["Trim"].box((w * 2 + 0.4, 0.6, 0.45), (0, y - L / 2 + 0.7, z + h / 2))
@@ -403,6 +446,15 @@ def cruiser(S):
         for c in range(6):
             S["Dark"].box((1.4, 1.4, 0.5), (-7.5 + c * 3.0, 8 + r * 3.0, 6.3), bevel=0.1)
             S["Glow"].box((0.95, 0.95, 0.25), (-7.5 + c * 3.0, 8 + r * 3.0, 6.55))
+    # hull armour: slab plating with rimmed edges, then deck clutter on top
+    def CW(y):
+        return 9.4 * max(0.05, 1 - ((y + 2) / 37.0) ** 2) ** 0.34
+    def CH(y):
+        return 6.4 * max(0.05, 1 - ((y + 2) / 37.0) ** 2) ** 0.38
+    def CZ(y):
+        return 0.3
+    mil_plating(S, -31, 26, CW, CH, CZ, rows=14, corner=0.2)
+    hull_greebles(S, -28, 22, CW, CH, CZ, seed=7, rows=12)
     # hangar bays + armour
     armour_belt(S, -30, 24, lambda y: 8.8 - abs(y + 4) * 0.06, 0.4, 12)
     for sx in (-1, 1):
@@ -452,6 +504,21 @@ def twinprong(S):
             S["Trim"].box((0.7, 0.9, 2.6), (sx * 10.5, y, -2.8))
         nozzle(S, (sx * 10.5, -29.5, 0.2), 2.6, 3.4, segs=26)
         nozzle(S, (sx * 10.5, -27.5, 4.2), 1.2, 2.0, segs=20)
+        def TW(y, _sx=sx):
+            return 4.3 * max(0.05, 1 - ((y + 2) / 31.0) ** 2) ** 0.32
+        def TH(y):
+            return 3.6 * max(0.05, 1 - ((y + 2) / 31.0) ** 2) ** 0.36
+        def TZ(y, _sx=sx):
+            return 0.2
+        for k in range(11):
+            a = -26 + k * 5.2
+            b = a + 4.5
+            lift = 0.08 + 0.14 * math.sin((k + 1) / 12 * math.pi)
+            for a0, a1 in ((0.12, 1.4), (math.pi - 1.4, math.pi - 0.12), (math.pi + 0.2, 2 * math.pi - 0.2)):
+                shell_plate(S["Hull"], a, b, lambda y: TW(y), TH, TZ, a0, a1, thick=0.26, out=lift, n=8, m=3, corner=0.22)
+                plate_edge(S, b - 0.1, lambda y: TW(y), TH, TZ, a0 + 0.04, a1 - 0.04, lift + 0.28, n=8, corner=0.22, size=(0.32, 0.45, 0.32))
+            for p in S["Hull"].bm.verts[-400:]:
+                pass
         greeble(S, -22, 18, 4.2, 0.2, rows=9, cols=2, seed=33 + sx)
     # command module + drop bay
     deck_block(S, -6, 9, 4.5, 3.4, 2.8)
@@ -499,6 +566,12 @@ def pyramid(S):
         S["Dark"].box((3.5, 2.0, 4.0), (x, -33.6, 0.8), bevel=0.3)
         S["Glow"].box((2.7, 0.5, 3.0), (x, -34.6, 0.8))
         S["Trim"].box((4.1, 0.5, 4.5), (x, -32.4, 0.8))
+    def PW(y):
+        return 12.6 * max(0.04, 1 - ((y + 1) / 35.0) ** 2) ** 0.3
+    def PH(y):
+        return 5.2 * max(0.04, 1 - ((y + 1) / 35.0) ** 2) ** 0.35
+    mil_plating(S, -29, 26, PW, PH, lambda y: 0.3, rows=13, corner=0.12)
+    hull_greebles(S, -26, 20, PW, PH, lambda y: 0.3, seed=19, rows=11)
     hull_windows(S, -24, 12, lambda y: 11.2 - abs(y) * 0.1, 2.6, 12)
     greeble(S, -26, 22, 9.8, 0.4, rows=12, cols=3, seed=44, h=0.4)
 
