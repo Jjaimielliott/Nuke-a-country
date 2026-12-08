@@ -44,10 +44,19 @@ def legs(R, kind):
             S["Trim"].cyl(0.28, 0.28, 0.12, (sx * 0.4, 0, 1.58), axis='Z', segs=16)
             S["Dark"].box((0.5, 0.86, 0.26), (sx * 0.4, 0.1, 0.13), bevel=0.08)          # shoe
             S["Dark"].box((0.26, 0.24, 0.3), (sx * 0.4 + sx * 0.26, -0.05, 1.9), bevel=0.06)
-            return_z = None
+            continue
         else:
             heavy = kind in ("Marine", "SpecOps")
-            w = 0.36 if heavy else 0.32
+            if not heavy:
+                S["Body"].cyl(0.32, 0.29, 1.3, (sx * 0.42, 0, 2.1), axis='Z', segs=16)   # trouser thigh
+                S["Dark"].box((0.34, 0.3, 0.42), (sx * 0.42 + sx * 0.32, -0.06, 2.0), bevel=0.07)
+                S["Dark"].sphere(0.3, (sx * 0.42, 0.1, 1.5), scale=(1, 1, 0.8), segs=18, rings=9)  # knee pad
+                S["Body"].cyl(0.28, 0.25, 1.2, (sx * 0.42, 0, 0.92), axis='Z', segs=16)  # shin
+                S["Trim"].cyl(0.3, 0.3, 0.12, (sx * 0.42, 0, 0.42), axis='Z', segs=16)   # boot cuff
+                S["Dark"].box((0.56, 0.98, 0.32), (sx * 0.42, 0.14, 0.16), bevel=0.1)    # boot
+                S["Trim"].box((0.6, 0.4, 0.12), (sx * 0.42, 0.4, 0.1))
+                continue
+            w = 0.36
             S["Body"].cyl(w, w - 0.03, 1.25, (sx * 0.42, 0, 2.1), axis='Z', segs=18)     # thigh
             S["Body"].box((w * 1.7, 0.52, 1.0), (sx * 0.42, 0.03, 2.2), bevel=0.16)
             S["Dark"].box((0.34, 0.3, 0.46), (sx * 0.42 + sx * 0.36, -0.08, 2.0), bevel=0.08)
@@ -79,6 +88,14 @@ def arms(R, kind):
             S["Dark"].sphere(0.19, (x * 0.92, 0.02, 2.3), scale=(1, 1.2, 1), segs=16, rings=8)
             return
         heavy = kind in ("Marine", "SpecOps")
+        if kind == "Militia":
+            S["Body"].sphere(0.26, (x * 0.95, 0, 4.2), scale=(1.0, 0.95, 0.7), segs=18, rings=9)   # shoulder cap
+            S["Body"].cyl(0.21, 0.2, 0.8, (x * 0.95, 0, 3.75), axis='Z', segs=14)                  # sleeve
+            S["Trim"].cyl(0.23, 0.23, 0.12, (x * 0.95, 0, 3.36), axis='Z', segs=14)                # cuff
+            S["Skin"].cyl(0.175, 0.165, 0.95, (x * 0.95, 0, 2.86), axis='Z', segs=14)              # bare forearm
+            S["Dark"].box((0.26, 0.3, 0.3), (x * 0.95, 0.04, 2.3), bevel=0.08)                     # glove
+            S["Trim"].box((0.2, 0.2, 0.26), (x * 0.95, 0.14, 3.0))                                 # wrist band
+            return
         if heavy:
             S["Body"].sphere(0.40, (x, 0, 4.26), scale=(1.05, 0.95, 0.62), segs=22, rings=11)
             S["Body"].box((0.5, 0.6, 0.42), (x + sx * 0.08, 0, 4.22), bevel=0.14)
@@ -115,6 +132,32 @@ def torso(R, kind):
         S["Trim"].box((0.3, 0.1, 0.1), (0, 0.3, 5.36))
         return
     heavy = kind in ("Marine", "SpecOps")
+    if kind == "Militia":
+        # light infantry: webbing vest over a shirt, no hard plate, open face
+        S["Body"].cyl(0.46, 0.44, 1.55, (0, 0, 3.62), axis='Z', segs=20)                 # shirt
+        S["Body"].box((0.92, 0.56, 1.45), (0, 0, 3.68), bevel=0.26)
+        S["Dark"].box((0.98, 0.64, 1.0), (0, 0.02, 3.62), bevel=0.2)                     # vest
+        S["Trim"].box((1.02, 0.14, 0.14), (0, 0.34, 4.06))
+        S["Trim"].box((1.02, 0.14, 0.14), (0, 0.34, 3.2))
+        for k in range(4):
+            S["Dark"].box((0.26, 0.26, 0.38), (-0.42 + k * 0.28, 0.38, 3.46), bevel=0.06)
+        for sx in (-1, 1):                                                               # shoulder straps
+            S["Trim"].box((0.18, 0.48, 0.1), (sx * 0.34, 0.04, 4.3), rot=[('X', 8)])
+        S["Dark"].box((0.9, 0.52, 0.44), (0, 0, 2.82), bevel=0.12)                       # hips
+        S["Trim"].box((0.96, 0.58, 0.15), (0, 0, 3.02))                                  # belt
+        S["Dark"].box((0.3, 0.26, 0.34), (0.44, 0.1, 2.86), bevel=0.06)                  # holster
+        S["Dark"].box((0.66, 0.3, 0.7), (0, -0.44, 3.7), bevel=0.12)                     # small pack
+        S["Trim"].box((0.7, 0.1, 0.14), (0, -0.58, 3.95))
+        # head: open-face helmet, strap, visible face
+        S["Dark"].cyl(0.26, 0.3, 0.4, (0, 0, 4.58), axis='Z', segs=16)                   # neck
+        S["Skin"].sphere(0.4, (0, 0.03, 5.0), scale=(1, 1.06, 1.12), segs=26, rings=13)  # head
+        S["Body"].sphere(0.46, (0, -0.03, 5.18), scale=(1.02, 1.04, 0.78), segs=26, rings=13)
+        S["Trim"].box((0.9, 0.78, 0.1), (0, -0.03, 5.02))                                # helmet rim
+        S["Dark"].box((0.5, 0.2, 0.16), (0, 0.36, 5.3), bevel=0.04)                      # goggles
+        S["Skin"].box((0.42, 0.1, 0.1), (0, 0.44, 5.3))
+        for sx in (-1, 1):
+            S["Trim"].box((0.08, 0.44, 0.08), (sx * 0.34, 0.08, 4.76), rot=[('X', 14)])  # chin strap
+        return
     S["Dark"].box((0.95, 0.56, 0.5), (0, 0, 2.78), bevel=0.14)                           # hips
     S["Trim"].box((1.0, 0.6, 0.16), (0, 0, 3.0))                                         # belt
     for k in range(3):

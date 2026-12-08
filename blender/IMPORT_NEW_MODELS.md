@@ -8,14 +8,36 @@ finds meshes by name anywhere under `Models`).
 
 | File | What it holds | Old meshes to delete first |
 |---|---|---|
-| `Aliens2.fbx` | 6 enemy ships, 4 parts each (`Alien_<Ship>_<Hull\|Trim\|Dark\|Glow>`) | all `Alien_Cruiser_*`, `Alien_Blade_*`, `Alien_Twinprong_*`, `Alien_Pyramid_*`, `Alien_Reaver_*`, `Alien_Bloom_*` |
+| `Aliens2.fbx` | 7 enemy ships incl. the boss, 4 parts each (`Alien_<Ship>_<Hull\|Trim\|Dark\|Glow>`) | all `Alien_Cruiser_*`, `Alien_Blade_*`, `Alien_Twinprong_*`, `Alien_Pyramid_*`, `Alien_Reaver_*`, `Alien_Bloom_*`, **and `Alien_Harbinger_*`** |
 | `NukeRocket.fbx` | the nuke (`Rocket_<Body\|Accent\|Dark\|Glow>`) | the old `Rocket` mesh |
 | `TurretsNew.fbx` | 50 AA turret sets: 5 types × 10 tiers | all `Bulwark_T*`, `Ripper_T*`, `Hailstorm_T*`, `Warden_T*`, `Flak_T*` |
 | `TroopTurretNew.fbx` | anti-personnel sentry (`TroopTurret_Base_*`, `TroopTurret_Head_*`) | the old `TroopTurret_*` |
-| `SoldierNew.fbx` | barracks trooper (`Soldier_<Body\|Trim\|Dark\|Skin>`) | the old `Soldier_*` |
+| `SoldiersNew.fbx` | 4 troop ranks, split into limbs (see below) | the old `Soldier_Body/Trim/Dark/Skin` |
 | `Boats.fbx` | 10 warship tiers (still not imported) | all `Boat_T*` |
 
-`PlasmaTurret.fbx`, `RailgunTurret.fbx`, `BossShip.fbx`, `RangerNew.fbx` are already in.
+`PlasmaTurret.fbx`, `RailgunTurret.fbx`, `RangerNew.fbx` are already in. `BossShip.fbx`
+is superseded — the Harbinger now comes from `Aliens2.fbx`, so delete the old
+`Alien_Harbinger_*` meshes before importing or you'll have two of each.
+
+## Troops
+
+`SoldiersNew.fbx` holds four ranks — Civilian, Militia, Marine, SpecOps — and each one is
+split into five limb groups so the game can walk it:
+
+    Soldier_<Rank>_<Torso|ArmL|ArmR|LegL|LegR>_<Body|Trim|Dark|Skin>
+
+The server assembles all twenty meshes of a rank as one figure, welds the torso group to
+the hit box, and joins each limb with a Motor6D at the hip or shoulder, then swings them
+in time with how fast the troop is actually moving. The joint heights are baked into
+`L.TROOP_JOINTS` in GameServer and must match the Blender script (hip 2.78, shoulder 4.26,
+shoulder offset 0.78, overall height 5.9) — change one and change the other.
+
+Which rank spawns depends on the Barracks level: civilians and militia at first, marines
+from level 6, drop troopers from level 9. Each one gets a small random colour shift so a
+squad doesn't look like a row of clones.
+
+If the meshes aren't imported the game quietly falls back to the old block soldiers, so
+nothing breaks while you wait.
 
 ## The nuke
 
