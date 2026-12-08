@@ -10,20 +10,19 @@ Factions.Order = { "Veydran", "Terran", "ZhaKari", "Axiom" }
 
 ---------------------------------------------------------------------------
 -- Bonus stats. Each faction bonus names one of these.
--- Active = false: the stat has no game system yet (or hasn't been approved), so
--- Factions.Modifier ignores it and returns 1. Turn one on only once the system it
--- names exists and reads Factions.Modifier, or the bonus does nothing.
--- System: which existing system it would plug into (nil = needs a future system).
+-- Active = false switches a stat off everywhere (Factions.Modifier returns 1), e.g. to
+-- pull a bonus quickly if it turns out unbalanced. System: what it changes in game,
+-- and where Config applies it.
 ---------------------------------------------------------------------------
 Factions.Stats = {
-	EnergyProduction = { Name = "Energy production", System = "Reactor cash per second", Active = false },
-	ConventionalManufacturing = { Name = "Conventional manufacturing", System = nil, Active = false },
-	MilitaryManufacturingCost = { Name = "Military manufacturing cost", System = "Weapon / armour purchases", Active = false },
-	ResearchTime = { Name = "Research time", System = nil, Active = false },
-	BiologicalProduction = { Name = "Biological production", System = nil, Active = false },
-	AdvancedResearchCost = { Name = "Advanced research cost", System = "Nuke Skill Tree costs", Active = false },
-	AutomatedProduction = { Name = "Automated production", System = nil, Active = false },
-	BuildingCost = { Name = "Building cost", System = "Building upgrade pads", Active = false },
+	EnergyProduction = { Name = "Energy production", System = "Reactor cash per second (Config.ReactorPerSecond)", Active = true },
+	ConventionalManufacturing = { Name = "Conventional manufacturing", System = "Personal weapon damage (Config.WeaponDamage)", Active = true },
+	MilitaryManufacturingCost = { Name = "Military manufacturing cost", System = "Weapon / armour prices and upgrades (Config.WeaponPrice etc.)", Active = true },
+	ResearchTime = { Name = "Research time", System = "Every Nuke Skill Tree cost (Config.SkillCost); research is instant, so time becomes cost", Active = true },
+	BiologicalProduction = { Name = "Biological production", System = "Soldier / anti-troop turret damage and repair speed (Config.DefenderDamageMultiplier, Config.RepairTimeFor)", Active = true },
+	AdvancedResearchCost = { Name = "Advanced research cost", System = "Skill Tree nodes past the root (Config.SkillCost)", Active = true },
+	AutomatedProduction = { Name = "Automated production", System = "Air Wing recharge and Auto-Launcher reload (Config.AirWingCooldown, Config.Cooldown)", Active = true },
+	BuildingCost = { Name = "Building cost", System = "Building upgrade pads (Config.UpgradeCost)", Active = true },
 }
 
 local function rgb(r, g, b)
@@ -33,6 +32,7 @@ end
 -- Value is added to a multiplier of 1: +0.10 = 10% more, -0.10 = 10% less.
 -- Positive = good for the player on production stats; on cost/time stats a
 -- positive value is a drawback (Good = false marks it red in the UI).
+-- Effect: what it actually does in game, shown under the bonus in the picker.
 Factions.List = {
 	Veydran = {
 		Id = "Veydran",
@@ -41,8 +41,8 @@ Factions.List = {
 		Desc = "Organic, curved architecture of violet metal, powered by glowing cyan plasma and energy tech.",
 		Colors = { Primary = rgb(112, 58, 178), Secondary = rgb(176, 136, 226), Glow = rgb(70, 225, 255) },
 		Bonuses = {
-			{ Stat = "EnergyProduction", Value = 0.10, Good = true, Text = "+10% energy production" },
-			{ Stat = "ConventionalManufacturing", Value = 0.10, Good = true, Text = "+10% conventional manufacturing" },
+			{ Stat = "EnergyProduction", Value = 0.10, Good = true, Text = "+10% energy production", Effect = "Reactor makes 10% more cash" },
+			{ Stat = "ConventionalManufacturing", Value = 0.10, Good = true, Text = "+10% conventional manufacturing", Effect = "Your weapons deal 10% more damage" },
 		},
 		SignatureWeapon = { Id = "VortexPlasmaCannon", Name = "Vortex Plasma Cannon", Status = "Concept" },
 	},
@@ -53,8 +53,8 @@ Factions.List = {
 		Desc = "Industrial, angular warships in heavy grey armour. Built for war, built to last.",
 		Colors = { Primary = rgb(112, 118, 126), Secondary = rgb(62, 66, 72), Glow = rgb(255, 160, 60) },
 		Bonuses = {
-			{ Stat = "MilitaryManufacturingCost", Value = -0.10, Good = true, Text = "10% cheaper military manufacturing" },
-			{ Stat = "ResearchTime", Value = 0.10, Good = false, Text = "Research takes 10% longer" },
+			{ Stat = "MilitaryManufacturingCost", Value = -0.10, Good = true, Text = "10% cheaper military manufacturing", Effect = "Weapons and armour cost 10% less" },
+			{ Stat = "ResearchTime", Value = 0.10, Good = false, Text = "Research takes 10% longer", Effect = "Skill Tree upgrades cost 10% more" },
 		},
 		SignatureWeapon = { Id = "AegisRailgun", Name = "Aegis Railgun", Status = "Concept" },
 	},
@@ -65,8 +65,8 @@ Factions.List = {
 		Desc = "Biomechanical hives of black chitin and dark crimson, growing corrosive bio-weapons.",
 		Colors = { Primary = rgb(28, 20, 24), Secondary = rgb(130, 20, 34), Glow = rgb(225, 45, 60) },
 		Bonuses = {
-			{ Stat = "BiologicalProduction", Value = 0.10, Good = true, Text = "+10% biological production" },
-			{ Stat = "AdvancedResearchCost", Value = 0.10, Good = false, Text = "Advanced research costs 10% more" },
+			{ Stat = "BiologicalProduction", Value = 0.10, Good = true, Text = "+10% biological production", Effect = "Soldiers and turrets hit 10% harder, repairs 10% faster" },
+			{ Stat = "AdvancedResearchCost", Value = 0.10, Good = false, Text = "Advanced research costs 10% more", Effect = "Advanced Skill Tree nodes cost 10% more" },
 		},
 		SignatureWeapon = { Id = "BioCorrosiveCannon", Name = "Bio-Corrosive Cannon", Status = "Concept" },
 	},
@@ -77,8 +77,8 @@ Factions.List = {
 		Desc = "White, silver and blue geometric cities run by automated systems and precision engineering.",
 		Colors = { Primary = rgb(232, 236, 242), Secondary = rgb(170, 178, 190), Glow = rgb(70, 150, 255) },
 		Bonuses = {
-			{ Stat = "AutomatedProduction", Value = 0.10, Good = true, Text = "+10% automated production" },
-			{ Stat = "BuildingCost", Value = 0.10, Good = false, Text = "Buildings cost 10% more" },
+			{ Stat = "AutomatedProduction", Value = 0.10, Good = true, Text = "+10% automated production", Effect = "Air Wing and Auto-Launcher recharge 10% faster" },
+			{ Stat = "BuildingCost", Value = 0.10, Good = false, Text = "Buildings cost 10% more", Effect = "Building upgrades cost 10% more" },
 		},
 		SignatureWeapon = { Id = "HeliosParticleLance", Name = "Helios Particle Lance", Status = "Concept" },
 	},

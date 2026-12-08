@@ -1989,7 +1989,7 @@ local function refresh()
 	for id, row in pairs(weaponRows) do
 		local weapon = Config.Weapons[id]
 		local level = state.Weapons and state.Weapons[id]
-		local dmg = math.floor(Config.WeaponDamage(id, level or 0))
+		local dmg = math.floor(Config.WeaponDamage(id, level or 0, state))
 		row.Desc.Text = string.format(
 			"%s %s  •  %d dmg%s  •  %.2fs  •  range %d",
 			string.upper(weapon.Slot),

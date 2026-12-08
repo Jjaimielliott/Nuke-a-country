@@ -354,8 +354,9 @@ function Config.WeaponPrice(id, data)
 	return math.floor((Config.Weapons[id].Cash or 0) * Config.FactionModifier(data, "MilitaryManufacturingCost"))
 end
 
-function Config.WeaponDamage(id, level)
-	return Config.Weapons[id].Damage * (1 + 0.12 * level)
+-- data (optional): the shooter, for the faction weapon-damage bonus
+function Config.WeaponDamage(id, level, data)
+	return Config.Weapons[id].Damage * (1 + 0.12 * level) * Config.FactionModifier(data, "ConventionalManufacturing")
 end
 
 ---------------------------------------------------------------------------
@@ -590,6 +591,15 @@ function Config.TroopDefensePower(data)
 	return 20 * data.Upgrades.TroopTurrets + 3 * data.Upgrades.Soldiers
 end
 
+-- Faction biological-production bonus: the defender's soldiers and anti-troop turrets
+-- hit harder, and their wrecked buildings take less time to repair (data = the owner)
+function Config.DefenderDamageMultiplier(data)
+	return Config.FactionModifier(data, "BiologicalProduction")
+end
+function Config.RepairTimeFor(data)
+	return Config.RepairTime / Config.FactionModifier(data, "BiologicalProduction")
+end
+
 ---------------------------------------------------------------------------
 -- Player country names. Named once for free; a paid rename is planned but not live.
 -- The server (CountryNameService) re-checks everything and filters with TextService;
@@ -776,9 +786,11 @@ end
 
 -- data (optional): the buyer. "Advanced research" = any skill that needs another
 -- skill first (everything past the root of the tree) for the faction modifier.
+-- Research is instant here, so the faction research-time stat applies to the cost.
 function Config.SkillCost(id, level, data)
 	local s = Config.Skills[id]
 	local modifier = #s.Requires > 0 and Config.FactionModifier(data, "AdvancedResearchCost") or 1
+	modifier *= Config.FactionModifier(data, "ResearchTime")
 	return math.floor(s.BaseCost * Config.SkillCashScale * (s.Growth ^ (level * 1.6)) * modifier)
 end
 
@@ -811,8 +823,9 @@ function Config.NukesPerLaunch(data)
 end
 
 -- Air Wing (upgrade at the Weapons Depot): free airstrikes on a recharge timer
-function Config.AirWingCooldown(level)
-	return math.max(30, 180 * (0.96 ^ math.max(0, level - 1)))
+-- data (optional): the owner, for the faction automated-production bonus (recharges faster)
+function Config.AirWingCooldown(level, data)
+	return math.max(30, 180 * (0.96 ^ math.max(0, level - 1))) / Config.FactionModifier(data, "AutomatedProduction")
 end
 function Config.AirWingJets(level)
 	return 3 + math.floor(level / 3)
@@ -889,7 +902,11 @@ function Config.NukeCost(data)
 end
 
 function Config.Cooldown(data)
-	return Config.BaseCooldown * (0.94 ^ data.Skills.Reload)
+	local cooldown = Config.BaseCooldown * (0.94 ^ data.Skills.Reload)
+	if data.Skills.AutoLaunch >= 1 then
+		cooldown /= Config.FactionModifier(data, "AutomatedProduction") -- faction: the Auto-Launcher reloads faster
+	end
+	return cooldown
 end
 
 function Config.ReactorPerSecond(data)

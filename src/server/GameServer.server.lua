@@ -504,6 +504,7 @@ local function damageBuilding(plot, building, amount)
 	if building.HP <= 0 then
 		building.HP = 0
 		building.Wrecked = true
+		building.RepairPrompt.HoldDuration = Config.RepairTimeFor(playerData[plot.Owner]) -- faction repair bonus
 		building.RepairPrompt.Enabled = true
 		wreckVisual(building)
 		fire(R.Notify, plot.Owner, "⚠ Your " .. (Config.BuildingNames[building.Id] or building.Id) .. " was WRECKED! Hold E on it to repair.")
@@ -3288,7 +3289,7 @@ local function useSpecial(player, id, targetUserId)
 	end
 
 	if free then
-		plot.AirWingReadyAt = now() + Config.AirWingCooldown(airWing)
+		plot.AirWingReadyAt = now() + Config.AirWingCooldown(airWing, data)
 	else
 		data.Specials[id] -= 1
 	end
@@ -3656,13 +3657,14 @@ task.spawn(function()
 				else
 					local root, humanoid = aliveRoot(raider)
 					if root then
+						local hits = Config.DefenderDamageMultiplier(playerData[plot.Owner]) -- faction bonus (owner's)
 						if isWorking(plot, "Barracks") then
 							for _, soldier in ipairs(plot.Soldiers) do
-								defenderShoot(soldier, plot, root, humanoid, Config.SoldierRange, Config.SoldierDamage, 1)
+								defenderShoot(soldier, plot, root, humanoid, Config.SoldierRange, Config.SoldierDamage * hits, 1)
 							end
 						end
 						for _, turret in ipairs(plot.TroopTurrets) do
-							defenderShoot(turret, plot, root, humanoid, Config.TroopTurretRange, Config.TroopTurretDamage, 0.4)
+							defenderShoot(turret, plot, root, humanoid, Config.TroopTurretRange, Config.TroopTurretDamage * hits, 0.4)
 						end
 					end
 				end
@@ -3984,7 +3986,7 @@ R.FireRemote.OnServerEvent:Connect(function(player, origin, direction, clientMuz
 		origin = head.Position
 	end
 
-	local damage = Config.WeaponDamage(weaponId, level)
+	local damage = Config.WeaponDamage(weaponId, level, playerData[player]) -- faction weapon-damage bonus
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { character, worldFolder }
@@ -5083,6 +5085,7 @@ function L.setupPlot(player, plot, data)
 			if state.Wrecked then
 				building.HP = 0
 				building.Wrecked = true
+				building.RepairPrompt.HoldDuration = Config.RepairTimeFor(data) -- faction repair bonus
 				building.RepairPrompt.Enabled = true
 				wreckVisual(building)
 			else

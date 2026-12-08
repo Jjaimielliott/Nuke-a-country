@@ -139,21 +139,22 @@ for order, id in ipairs(Factions.Order) do
 	label({ Position = UDim2.fromOffset(10, 32), Size = UDim2.new(1, -20, 0, 16), Text = faction.Tagline, Font = Enum.Font.Gotham, TextColor3 = colors.Glow, TextStrokeTransparency = 0.5 }, band)
 	label({
 		Position = UDim2.fromOffset(10, 64),
-		Size = UDim2.new(1, -20, 0, 92),
+		Size = UDim2.new(1, -20, 0, 76),
 		Text = faction.Desc,
 		Font = Enum.Font.Gotham,
 		TextScaled = false,
-		TextSize = 14,
+		TextSize = 13,
 		TextWrapped = true,
 		TextColor3 = Color3.fromRGB(215, 215, 225),
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextYAlignment = Enum.TextYAlignment.Top,
 	}, card)
-	label({ Position = UDim2.fromOffset(10, 160), Size = UDim2.new(1, -20, 0, 18), Text = "BONUSES", TextColor3 = GOLD, TextXAlignment = Enum.TextXAlignment.Left }, card)
+	label({ Position = UDim2.fromOffset(10, 142), Size = UDim2.new(1, -20, 0, 18), Text = "BONUSES", TextColor3 = GOLD, TextXAlignment = Enum.TextXAlignment.Left }, card)
 	for i, bonus in ipairs(faction.Bonuses) do
+		local y = 162 + (i - 1) * 44
 		label({
-			Position = UDim2.fromOffset(10, 160 + i * 24),
-			Size = UDim2.new(1, -20, 0, 20),
+			Position = UDim2.fromOffset(10, y),
+			Size = UDim2.new(1, -20, 0, 16),
 			Text = (bonus.Good and "▲ " or "▼ ") .. bonus.Text,
 			Font = Enum.Font.GothamBold,
 			TextScaled = false,
@@ -162,10 +163,23 @@ for order, id in ipairs(Factions.Order) do
 			TextColor3 = bonus.Good and GREEN or RED,
 			TextXAlignment = Enum.TextXAlignment.Left,
 		}, card)
+		-- what it does in game (bonus.Text is the faction's flavour name for it)
+		label({
+			Position = UDim2.fromOffset(22, y + 17),
+			Size = UDim2.new(1, -32, 0, 26),
+			Text = bonus.Effect or "",
+			Font = Enum.Font.Gotham,
+			TextScaled = false,
+			TextSize = 11,
+			TextWrapped = true,
+			TextColor3 = Color3.fromRGB(185, 185, 195),
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextYAlignment = Enum.TextYAlignment.Top,
+		}, card)
 	end
-	label({ Position = UDim2.fromOffset(10, 246), Size = UDim2.new(1, -20, 0, 18), Text = "SIGNATURE WEAPON", TextColor3 = GOLD, TextXAlignment = Enum.TextXAlignment.Left }, card)
-	label({ Position = UDim2.fromOffset(10, 266), Size = UDim2.new(1, -20, 0, 20), Text = faction.SignatureWeapon.Name, TextColor3 = colors.Glow, TextXAlignment = Enum.TextXAlignment.Left }, card)
-	label({ Position = UDim2.fromOffset(10, 286), Size = UDim2.new(1, -20, 0, 14), Text = "coming in a future update", Font = Enum.Font.Gotham, TextColor3 = Color3.fromRGB(140, 140, 150), TextXAlignment = Enum.TextXAlignment.Left }, card)
+	label({ Position = UDim2.fromOffset(10, 254), Size = UDim2.new(1, -20, 0, 18), Text = "SIGNATURE WEAPON", TextColor3 = GOLD, TextXAlignment = Enum.TextXAlignment.Left }, card)
+	label({ Position = UDim2.fromOffset(10, 272), Size = UDim2.new(1, -20, 0, 18), Text = faction.SignatureWeapon.Name, TextColor3 = colors.Glow, TextXAlignment = Enum.TextXAlignment.Left }, card)
+	label({ Position = UDim2.fromOffset(10, 291), Size = UDim2.new(1, -20, 0, 14), Text = "coming in a future update", Font = Enum.Font.Gotham, TextColor3 = Color3.fromRGB(140, 140, 150), TextXAlignment = Enum.TextXAlignment.Left }, card)
 	local badge = label({ AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -8), Size = UDim2.new(1, -20, 0, 24), Text = "", Font = Enum.Font.GothamBlack, TextColor3 = colors.Glow }, card)
 	cards[id] = { Frame = card, Stroke = outline, Badge = badge, Colors = colors }
 

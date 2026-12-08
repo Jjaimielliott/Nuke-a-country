@@ -40,13 +40,23 @@ check("number rejected", not Factions.IsValid(5))
 check("nil rejected", not Factions.IsValid(nil))
 check("Normalize junk -> unassigned", Factions.Normalize("Bogus") == Factions.None)
 
--- 3. Bonuses: nobody gets anything while stats are inactive; no faction = 1
-for stat in pairs(Factions.Stats) do
+-- 3. Bonuses: no faction = 1 for every stat; each faction gets exactly its own bonuses
+for stat, info in pairs(Factions.Stats) do
 	check("no faction, " .. stat .. " = 1", Factions.Modifier("", stat) == 1)
-	if not Factions.Stats[stat].Active then
-		for _, id in ipairs(Factions.Order) do
-			check(id .. " inactive " .. stat .. " = 1", Factions.Modifier(id, stat) == 1)
+	check(stat .. " is mapped to a system and active", type(info.System) == "string" and info.Active == true)
+	for _, id in ipairs(Factions.Order) do
+		local expected = 1
+		for _, bonus in ipairs(Factions.List[id].Bonuses) do
+			if bonus.Stat == stat then
+				expected += bonus.Value
+			end
 		end
+		check(id .. " " .. stat .. " = " .. expected, math.abs(Factions.Modifier(id, stat) - expected) < 1e-9)
+	end
+end
+for _, id in ipairs(Factions.Order) do
+	for _, bonus in ipairs(Factions.List[id].Bonuses) do
+		check(id .. " bonus has an in-game effect line", type(bonus.Effect) == "string" and #bonus.Effect > 0)
 	end
 end
 
@@ -74,69 +84,78 @@ local good = { FactionId = "Axiom", FactionJoinedAt = 1700000000, FactionSwitche
 FactionService.SanitizeData(good)
 check("valid saved faction kept", good.FactionId == "Axiom" and good.FactionJoinedAt == 1700000000)
 
--- 5. Economy unchanged while bonuses are inactive: every faction (and none) pays
--- exactly what the old formulas charged, and earns the same Reactor income.
+-- 5. No faction: every price, income and timer is exactly what it was before factions
 local sample = Config.DefaultData()
 sample.Upgrades.Reactor = 37
 sample.Rebirths = 2
-local function same(a, b)
-	return a == b
-end
+local none = table.clone(sample)
 local allSame = true
-for _, fid in ipairs({ "", "Veydran", "Terran", "ZhaKari", "Axiom" }) do
-	local d = table.clone(sample)
-	d.FactionId = fid
-	for _, id in ipairs(Config.UpgradeOrder) do
-		allSame = allSame and same(Config.UpgradeCost(id, 12, d), Config.UpgradeCost(id, 12))
-	end
-	for _, id in ipairs(Config.SkillOrder) do
-		allSame = allSame and same(Config.SkillCost(id, 7, d), Config.SkillCost(id, 7))
-	end
-	for _, id in ipairs(Config.WeaponOrder) do
-		allSame = allSame and same(Config.WeaponPrice(id, d), Config.Weapons[id].Cash) and same(Config.WeaponUpgradeCost(id, 5, d), Config.WeaponUpgradeCost(id, 5))
-	end
-	for _, id in ipairs(Config.ArmorOrder) do
-		allSame = allSame and same(Config.ArmorPrice(id, d), Config.Armors[id].Cash) and same(Config.ArmorUpgradeCost(id, 5, d), Config.ArmorUpgradeCost(id, 5))
-	end
-	allSame = allSame and same(Config.ReactorPerSecond(d), Config.ReactorBase(37) * Config.RebirthMultiplier(d))
+for _, id in ipairs(Config.UpgradeOrder) do
+	allSame = allSame and Config.UpgradeCost(id, 12, none) == Config.UpgradeCost(id, 12)
 end
-check("inactive bonuses: all prices and Reactor income unchanged", allSame)
+for _, id in ipairs(Config.SkillOrder) do
+	allSame = allSame and Config.SkillCost(id, 7, none) == Config.SkillCost(id, 7)
+end
+for _, id in ipairs(Config.WeaponOrder) do
+	allSame = allSame and Config.WeaponPrice(id, none) == Config.Weapons[id].Cash
+		and Config.WeaponDamage(id, 5, none) == Config.WeaponDamage(id, 5)
+end
+for _, id in ipairs(Config.ArmorOrder) do
+	allSame = allSame and Config.ArmorPrice(id, none) == Config.Armors[id].Cash
+end
+allSame = allSame and Config.ReactorPerSecond(none) == Config.ReactorBase(37) * Config.RebirthMultiplier(none)
+allSame = allSame and Config.AirWingCooldown(5, none) == Config.AirWingCooldown(5)
+allSame = allSame and Config.DefenderDamageMultiplier(none) == 1 and Config.RepairTimeFor(none) == Config.RepairTime
+check("no faction: all prices, income, damage and timers unchanged", allSame)
 
--- 6. Bonus maths when a stat is switched on (only in this test's own module copy)
-local function withActive(stat, fn)
-	Factions.Stats[stat].Active = true
-	local ok, err = pcall(fn)
-	Factions.Stats[stat].Active = false
-	if not ok then
-		warn(err)
+-- 6. Each faction's real bonuses
+local function as(fid, edit)
+	local d = table.clone(sample)
+	d.Skills = table.clone(sample.Skills)
+	d.FactionId = fid
+	if edit then
+		edit(d)
 	end
+	return d
 end
-withActive("EnergyProduction", function()
-	local v = table.clone(sample)
-	v.FactionId = "Veydran"
-	local base = Config.ReactorBase(37) * Config.RebirthMultiplier(v)
-	check("Veydran Reactor x1.10", math.abs(Config.ReactorPerSecond(v) - base * 1.1) < 1e-6 * base)
-	local t = table.clone(sample)
-	t.FactionId = "Terran"
-	check("Terran Reactor unaffected", Config.ReactorPerSecond(t) == base)
-	local none = table.clone(sample)
-	check("no faction Reactor unaffected", Config.ReactorPerSecond(none) == base)
+local function near(a, b)
+	return math.abs(a - b) <= math.max(1, math.abs(b) * 1e-9)
+end
+local reactor = Config.ReactorBase(37) * Config.RebirthMultiplier(none)
+local v, t, z, a = as("Veydran"), as("Terran"), as("ZhaKari"), as("Axiom")
+
+-- Veydran: +10% Reactor, +10% weapon damage
+check("Veydran Reactor x1.10", near(Config.ReactorPerSecond(v), reactor * 1.1))
+check("Veydran weapon damage x1.10", near(Config.WeaponDamage("Longwatch", 5, v), Config.WeaponDamage("Longwatch", 5) * 1.1))
+check("Veydran pays normal prices", Config.WeaponPrice("Longwatch", v) == 40000 and Config.SkillCost("Salvo", 3, v) == Config.SkillCost("Salvo", 3))
+
+-- Terran: -10% weapons/armour, +10% every skill
+check("Terran weapon price x0.90", Config.WeaponPrice("Longwatch", t) == math.floor(40000 * 0.9))
+check("Terran armour price x0.90", Config.ArmorPrice("Iron", t) == math.floor(200e6 * 0.9))
+check("Terran weapon upgrade x0.90", near(Config.WeaponUpgradeCost("Longwatch", 4, t), Config.WeaponUpgradeCost("Longwatch", 4) * 0.9))
+check("Terran root skill x1.10", near(Config.SkillCost("Yield", 3, t), Config.SkillCost("Yield", 3) * 1.1))
+check("Terran advanced skill x1.10", near(Config.SkillCost("Salvo", 3, t), Config.SkillCost("Salvo", 3) * 1.1))
+check("Terran Reactor and damage normal", Config.ReactorPerSecond(t) == reactor and Config.WeaponDamage("Longwatch", 5, t) == Config.WeaponDamage("Longwatch", 5))
+
+-- Zha'Kari: defenders +10% damage, repairs 10% faster, advanced skills +10%
+check("Zha'Kari defender damage x1.10", near(Config.DefenderDamageMultiplier(z), 1.1))
+check("Zha'Kari repair time / 1.10", near(Config.RepairTimeFor(z), Config.RepairTime / 1.1))
+check("Zha'Kari root skill unchanged", Config.SkillCost("Yield", 3, z) == Config.SkillCost("Yield", 3))
+check("Zha'Kari advanced skill x1.10", near(Config.SkillCost("Salvo", 3, z), Config.SkillCost("Salvo", 3) * 1.1))
+check("other factions: defenders normal", Config.DefenderDamageMultiplier(v) == 1 and Config.RepairTimeFor(a) == Config.RepairTime)
+
+-- Axiom: Air Wing and Auto-Launcher recharge faster, building pads +10%
+check("Axiom Air Wing recharge / 1.10", near(Config.AirWingCooldown(5, a), Config.AirWingCooldown(5) / 1.1))
+check("Axiom reload normal without Auto-Launcher", Config.Cooldown(a) == Config.Cooldown(none))
+local auto = as("Axiom", function(d)
+	d.Skills.AutoLaunch = 1
 end)
-withActive("MilitaryManufacturingCost", function()
-	local t = { FactionId = "Terran" }
-	check("Terran weapon price x0.90", Config.WeaponPrice("Longwatch", t) == math.floor(40000 * 0.9))
-	check("Terran armour price x0.90", Config.ArmorPrice("Iron", t) == math.floor(200e6 * 0.9))
+local autoNone = as("", function(d)
+	d.Skills.AutoLaunch = 1
 end)
-withActive("AdvancedResearchCost", function()
-	local z = { FactionId = "ZhaKari" }
-	check("Zha'Kari root skill (Yield) unchanged", Config.SkillCost("Yield", 3, z) == Config.SkillCost("Yield", 3))
-	check("Zha'Kari advanced skill (Salvo) x1.10", Config.SkillCost("Salvo", 3, z) == math.floor(150 * Config.SkillCashScale * (2 ^ (3 * 1.6)) * 1.1))
-	check("Veydran pays normal skill price", Config.SkillCost("Salvo", 3, { FactionId = "Veydran" }) == Config.SkillCost("Salvo", 3))
-end)
-withActive("BuildingCost", function()
-	local a = { FactionId = "Axiom" }
-	check("Axiom upgrade pad x1.10", Config.UpgradeCost("Reactor", 10, a) == math.floor(130 * 1.75 ^ 10 * 1.1))
-end)
+check("Axiom Auto-Launcher reload / 1.10", near(Config.Cooldown(auto), Config.Cooldown(autoNone) / 1.1))
+check("Axiom upgrade pad x1.10", near(Config.UpgradeCost("Reactor", 10, a), Config.UpgradeCost("Reactor", 10) * 1.1))
+check("Axiom Reactor normal", Config.ReactorPerSecond(a) == reactor)
 
 -- (The live remote is tested from the client: see tools/FactionRemoteTests.lua.
 -- A module required from the command bar is a separate copy from GameServer's.)
