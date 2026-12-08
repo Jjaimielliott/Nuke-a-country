@@ -66,6 +66,7 @@ local ammo = {} -- [weaponId] = rounds left in the magazine
 local reloadStart, reloadEnd, reloadWeapon = 0, 0, nil -- current reload (R, or when the mag runs dry)
 local viewmodel = nil
 local muzzleFlash = nil
+local ads = { Held = false, Amount = 0, Sent = false } -- aim down sights: right mouse / L2 / AIM button
 local refreshArmed -- defined below
 
 ---------------------------------------------------------------------------
@@ -126,6 +127,36 @@ local hitMark = make("TextLabel", {
 	Text = "×",
 	TextTransparency = 1,
 }, gui)
+
+-- Aiming down sights: a red dot in the middle, or for scoped guns (snipers) in first
+-- person, a full scope - everything black except a circle with fine crosshairs.
+local adsDot = make("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromOffset(6, 6),
+	BackgroundColor3 = Color3.fromRGB(255, 50, 50),
+	BorderSizePixel = 0,
+	Visible = false,
+}, gui)
+make("UICorner", { CornerRadius = UDim.new(0.5, 0) }, adsDot)
+make("UIStroke", { Thickness = 1, Color = Color3.new(0, 0, 0), Transparency = 0.5 }, adsDot)
+local scope = make("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromScale(0.86, 0.86),
+	SizeConstraint = Enum.SizeConstraint.RelativeYY,
+	BackgroundTransparency = 1,
+	Visible = false,
+}, gui)
+make("UICorner", { CornerRadius = UDim.new(0.5, 0) }, scope)
+make("UIStroke", { Thickness = 2000, Color = Color3.new(0, 0, 0) }, scope) -- blacks out around the lens
+for _, side in ipairs({ 0, 1 }) do
+	-- belt and braces for very wide screens
+	make("Frame", { AnchorPoint = Vector2.new(1 - side, 0.5), Position = UDim2.fromScale(side, 0.5), Size = UDim2.new(0, 4000, 4, 0), BackgroundColor3 = Color3.new(0, 0, 0), BorderSizePixel = 0 }, scope)
+end
+make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, 0, 0, 2), BackgroundColor3 = Color3.new(0, 0, 0), BorderSizePixel = 0 }, scope)
+make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0, 2, 1, 0), BackgroundColor3 = Color3.new(0, 0, 0), BorderSizePixel = 0 }, scope)
+make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(4, 4), BackgroundColor3 = Color3.fromRGB(255, 50, 50), BorderSizePixel = 0 }, scope)
 
 local banner = make("TextLabel", {
 	AnchorPoint = Vector2.new(0.5, 0),
@@ -346,6 +377,23 @@ local function getCharacter()
 	return character, humanoid, root
 end
 
+-- zoomed all the way in (Roblox hides your own character, so the gun needs a viewmodel).
+-- The camera also ends up close to your head when the ground or a wall pushes it in
+-- (looking up from low down): that isn't first person, so check nothing is right behind it.
+local function firstPersonView()
+	if combat ~= nil then
+		return true
+	end
+	local camera = workspace.CurrentCamera
+	if not camera or (camera.CFrame.Position - camera.Focus.Position).Magnitude >= 1.2 then
+		return false
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { player.Character, camera }
+	return workspace:Raycast(camera.Focus.Position, -camera.CFrame.LookVector * 2.5, params) == nil
+end
+
 local function endSlide()
 	if sliding then
 		PoseRemote:FireServer("Slide", false)
@@ -514,8 +562,7 @@ local function shoot()
 		if not head then
 			return
 		end
-		local mouse = UserInputService:GetMouseLocation()
-		local ray = camera:ViewportPointToRay(mouse.X, mouse.Y)
+		local ray = camera:ViewportPointToRay(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2) -- the crosshair
 		local params = RaycastParams.new()
 		params.FilterType = Enum.RaycastFilterType.Exclude
 		params.FilterDescendantsInstances = { character }
@@ -526,6 +573,46 @@ local function shoot()
 	if not weapon.Melee then
 		recoil = math.min(recoil + (weapon.Splash and 0.9 or 0.35), 1)
 	end
+	if viewmodel and muzzleFlash and not weapon.Melee then
+		-- first person: draw the tracers here, straight out of the barrel you can see (the
+		-- server's copy starts at the gun in your character's hand and arrives a moment late)
+		local function volley()
+			local flash = muzzleFlash
+			if not flash or not viewmodel then
+				return
+			end
+			local params = RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances = { player.Character, camera }
+			local ray = camera:ViewportPointToRay(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2)
+			for _ = 1, weapon.Pellets or 1 do
+				local spread = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * (weapon.Spread or 0) * 2
+				local unit = (ray.Direction.Unit + spread).Unit
+				local result = workspace:Raycast(ray.Origin, unit * weapon.Range, params)
+				local to = result and result.Position or (ray.Origin + unit * weapon.Range)
+				local from = flash.Position
+				local distance = (to - from).Magnitude
+				if distance > 0.5 then
+					local beam = make("Part", {
+						Anchored = true,
+						CanCollide = false,
+						CanQuery = false,
+						CanTouch = false,
+						CastShadow = false,
+						Size = Vector3.new(0.12, 0.12, distance),
+						CFrame = CFrame.lookAt(from, to) * CFrame.new(0, 0, -distance / 2),
+						Color = weapon.Tracer or weapon.Glow,
+						Material = Enum.Material.Neon,
+					}, camera)
+					task.delay(0.08, beam.Destroy, beam)
+				end
+			end
+		end
+		volley()
+		for i = 2, weapon.Burst or 1 do
+			task.delay(0.07 * (i - 1), volley)
+		end
+	end
 	if muzzleFlash then
 		muzzleFlash.Transparency = 0
 		task.delay(0.04, function()
@@ -535,6 +622,36 @@ local function shoot()
 		end)
 	end
 end
+
+-- in first person your own tracers / muzzle flash come from the gun you see (shoot()),
+-- so drop the server's copies of them
+task.spawn(function()
+	local world = workspace:WaitForChild("World", 60)
+	if world then
+		local function mine(child)
+			if child:GetAttribute("Shooter") == player.UserId then
+				return true
+			end
+			-- fallback: a tracer beam (0.18 thick) or flash that starts at your own character
+			local head = player.Character and player.Character:FindFirstChild("Head")
+			if not head or not child:IsA("Part") or child.Material ~= Enum.Material.Neon then
+				return false
+			end
+			local start = child.Position
+			if child.Size.X < 0.25 and child.Size.Y < 0.25 then
+				start = child.CFrame:PointToWorldSpace(Vector3.new(0, 0, child.Size.Z / 2))
+			elseif child.Shape ~= Enum.PartType.Ball then
+				return false
+			end
+			return (start - head.Position).Magnitude < 8
+		end
+		world.ChildAdded:Connect(function(child)
+			if viewmodel and mine(child) then
+				child:Destroy()
+			end
+		end)
+	end
+end)
 
 HitMarker.OnClientEvent:Connect(function(killed)
 	hitMark.TextColor3 = killed and Color3.fromRGB(255, 70, 70) or Color3.new(1, 1, 1)
@@ -615,7 +732,7 @@ end
 
 -- swap the gun in first person when the slot or loadout changes
 onWeaponChanged = function()
-	if combat and viewmodel then
+	if viewmodel then
 		viewmodel.Model:Destroy()
 		viewmodel = buildViewmodel()
 	end
@@ -634,6 +751,10 @@ end
 player:GetAttributeChangedSignal("Armed"):Connect(refreshArmed)
 
 UserInputService.InputBegan:Connect(function(input, processed)
+	-- aim down sights while held: right mouse button, or L2 on a controller
+	if not processed and (input.UserInputType == Enum.UserInputType.MouseButton2 or input.KeyCode == Enum.KeyCode.ButtonL2) then
+		ads.Held = true
+	end
 	if not processed and input.KeyCode == Enum.KeyCode.Q then
 		player:SetAttribute("Armed", not player:GetAttribute("Armed"))
 		SlotRemote:FireServer(slot, armed())
@@ -677,6 +798,9 @@ UserInputService.InputEnded:Connect(function(input)
 	if input.UserInputType == Enum.UserInputType.MouseButton1 then
 		firing = false
 	end
+	if input.UserInputType == Enum.UserInputType.MouseButton2 or input.KeyCode == Enum.KeyCode.ButtonL2 then
+		ads.Held = false
+	end
 end)
 
 -- Slide + sprint buttons, always on screen (RIVALS-style movement)
@@ -704,8 +828,17 @@ do
 	slideButton.Activated:Connect(trySlide)
 	local reloadButton = moveButton("RELOAD (R)", UDim2.new(1, -16, 1, -184), Color3.fromRGB(200, 140, 40))
 	reloadButton.Activated:Connect(startReload)
+	-- phones / tablets: tap AIM to aim down sights, tap again to stop (mouse: hold right click)
+	local aimButton = moveButton("AIM", UDim2.new(1, -16, 1, -234), Color3.fromRGB(150, 70, 200))
+	aimButton.Visible = false
+	aimButton.Activated:Connect(function()
+		ads.Held = not ads.Held
+	end)
 	RunService.Heartbeat:Connect(function()
 		reloadButton.Visible = armed() and Config.WeaponAmmo((currentWeapon())) ~= nil
+		local _, held = currentWeapon()
+		aimButton.Visible = UserInputService.TouchEnabled and armed() and not held.Melee
+		aimButton.BackgroundTransparency = ads.Held and 0 or 0.25
 	end)
 	sprintButton.Activated:Connect(function()
 		sprinting = not sprinting
@@ -793,48 +926,48 @@ end
 do
 	local lastSent, lastPitch = 0, 0
 	local autoRotateOff = false
+	local mouseLocked = false
 	RunService.RenderStepped:Connect(function(dt)
 		local character, humanoid, root = getCharacter()
 		if not humanoid or not root or humanoid.Health <= 0 then
 			return
 		end
 		local _, weapon = currentWeapon()
-		-- only during an invasion: at home the gun is carried with the arms down
-		local aiming = armed() and not weapon.Melee and combat ~= nil
+		-- Halo-style whenever a gun is out: the mouse turns the camera (cursor locked to the
+		-- centre), the body faces where the camera looks, the gun points at the crosshair.
+		local aiming = armed() and not weapon.Melee
 		if not aiming then
 			if autoRotateOff then
 				autoRotateOff = false
 				humanoid.AutoRotate = true
 			end
+			if mouseLocked then
+				mouseLocked = false
+				UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+			end
 			return
 		end
 		local camera = workspace.CurrentCamera
-		local target
-		if combat then
-			target = camera.CFrame.Position + camera.CFrame.LookVector * 200
-		else
-			local mouse = UserInputService:GetMouseLocation()
-			local ray = camera:ViewportPointToRay(mouse.X, mouse.Y)
-			local params = RaycastParams.new()
-			params.FilterType = Enum.RaycastFilterType.Exclude
-			params.FilterDescendantsInstances = { character }
-			local result = workspace:Raycast(ray.Origin, ray.Direction * 1000, params)
-			target = result and result.Position or (ray.Origin + ray.Direction * 1000)
-			-- turn the body to face the aim (not while sliding, the slide steers you)
+		-- Halo-style: body and arms follow the CAMERA's direction, not the point the
+		-- crosshair lands on (looking down, that point can be between the camera and you,
+		-- which used to spin the character round to face the camera)
+		local look = camera.CFrame.LookVector
+		if not combat then
+			UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+			mouseLocked = true
+			-- turn the body to face where the camera looks (not while sliding, the slide steers you)
 			if not sliding then
 				humanoid.AutoRotate = false
 				autoRotateOff = true
-				local flat = Vector3.new(target.X - root.Position.X, 0, target.Z - root.Position.Z)
-				if flat.Magnitude > 1 then
+				local flat = Vector3.new(look.X, 0, look.Z)
+				if flat.Magnitude > 0.05 then
 					local goal = CFrame.lookAt(root.Position, root.Position + flat)
 					root.CFrame = root.CFrame:Lerp(goal, math.min(dt * 18, 1))
 				end
 			end
 		end
-		local head = character:FindFirstChild("Head")
-		local from = head and head.Position or root.Position
-		local dir = (target - from)
-		local pitch = dir.Magnitude > 0.1 and math.asin(math.clamp(dir.Unit.Y, -1, 1)) or 0
+		-- arms tilt with the view, but never up over the head or down into the body
+		local pitch = math.clamp(math.asin(math.clamp(look.Y, -1, 1)), -Config.AimPitchLimit, Config.AimPitchLimit)
 		local t = os.clock()
 		if t - lastSent > 0.1 and math.abs(pitch - lastPitch) > 0.03 then
 			lastSent = t
@@ -967,7 +1100,8 @@ do
 		local fast = math.clamp((speed - 18) / 32, 0, 1)
 		local targetFov = 70 + fast * 14 + (sliding and 6 or 0)
 		fov += (targetFov - fov) * math.min(dt * 8, 1)
-		camera.FieldOfView = fov
+		local _, held = currentWeapon()
+		camera.FieldOfView = fov * (1 - ads.Amount * Config.AimZoomFor(held))
 
 		-- speed lines
 		local strength = math.clamp((speed - 24) / 26, 0, 1)
@@ -1064,10 +1198,72 @@ local function moveStep(dt, t, humanoid, root)
 	end
 
 	-- Camera dips while sliding
-	local targetOffset = sliding and Vector3.new(0, -2.4, 0) or Vector3.zero
+	local targetOffset = Vector3.zero
+	if sliding then
+		targetOffset = Vector3.new(0, -2.4, 0)
+	elseif not combat and armed() and not firstPersonView() then
+		-- armed at home, third person: camera over the right shoulder (closer when aiming)
+		targetOffset = Config.AimShoulder + Config.AimShoulderADS * ads.Amount
+	end
 	humanoid.CameraOffset = humanoid.CameraOffset:Lerp(targetOffset, math.min(dt * 12, 1))
 
 	return velocity
+end
+
+-- Crosshair while hip-firing; aiming in swaps it for a red dot, or a full scope (first
+-- person, scoped guns) which also hides the gun so you look straight down the lens
+local function updateReticle(weapon, firstPerson)
+	local gun = armed() and not weapon.Melee
+	local scoped = gun and firstPerson and Config.AimScoped(weapon) and ads.Amount > 0.85
+	scope.Visible = scoped
+	adsDot.Visible = gun and not scoped and ads.Amount > 0.6
+	crosshair.Visible = gun and not scoped and ads.Amount <= 0.6
+	crosshair.Position = UDim2.fromScale(0.5, 0.5)
+	hitMark.Position = UDim2.fromScale(0.5, 0.5)
+	if viewmodel then
+		for _, entry in ipairs(viewmodel.Parts) do
+			entry[1].LocalTransparencyModifier = scoped and 1 or 0
+		end
+	end
+end
+
+-- Viewmodel follows the camera with a little bob and recoil; aiming down sights
+-- (ads.Amount 0..1) slides it from the hip to the middle of the view and steadies it
+local function placeViewmodel(t, velocity)
+	if not viewmodel then
+		return
+	end
+	local camera = workspace.CurrentCamera
+	local speed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
+	local steady = 1 - ads.Amount * 0.75
+	local bob = math.sin(t * (sprinting and 14 or 10)) * math.min(speed / 30, 1) * 0.06 * steady
+	local hip = CFrame.new(0.95, -0.82 + bob, -1.75 + recoil * 0.25) * CFrame.Angles(math.rad(recoil * 6), math.rad(-3), math.rad(2))
+	local sights = CFrame.new(0, Config.AimSightHeight + bob, -1.5 + recoil * 0.15) * CFrame.Angles(math.rad(recoil * 3), 0, 0)
+	local anchor = camera.CFrame * hip:Lerp(sights, ads.Amount)
+
+	if reloading() then
+		-- reload: the gun dips and rolls over to swap the mag, then snaps back up
+		local p = math.clamp((t - reloadStart) / math.max(reloadEnd - reloadStart, 0.1), 0, 1)
+		local dip = math.sin(p * math.pi)
+		local kick = p > 0.6 and math.sin((p - 0.6) / 0.4 * math.pi) * 0.25 or 0
+		anchor = anchor * CFrame.new(-0.25 * dip, -0.55 * dip + kick * 0.3, 0.3 * dip) * CFrame.Angles(math.rad(-25 * dip + kick * 20), math.rad(20 * dip), math.rad(35 * dip))
+	end
+	if sliding then
+		anchor = anchor * CFrame.Angles(0, 0, math.rad(14)) * CFrame.new(-0.15, 0.1, 0)
+	end
+	if feel then
+		anchor = anchor * feel.Sway:Lerp(CFrame.new(), ads.Amount * 0.7) -- steadier when aiming
+	end
+	if viewmodel.Melee then
+		-- blade held up and to the right, sweeps across on a swing
+		local s = math.sin(swing * math.pi)
+		anchor = camera.CFrame
+			* CFrame.new(1.0 - s * 1.6, -0.8 + bob, -1.8 - s * 0.6)
+			* CFrame.Angles(math.rad(25 - s * 50), math.rad(10 + s * 40), math.rad(-20 + s * 60))
+	end
+	for _, entry in ipairs(viewmodel.Parts) do
+		entry[1].CFrame = anchor * entry[2]
+	end
 end
 
 RunService.RenderStepped:Connect(function(dt)
@@ -1080,11 +1276,18 @@ RunService.RenderStepped:Connect(function(dt)
 	weaponLabel.Text = string.format("%s Lv %d  [%d %s]%s", weapon.Name, weaponLevels[weaponId] or 0, slot, Config.WeaponSlots[slot] or "", ammoText)
 	weaponLabel.TextColor3 = weapon.Glow
 	swing = math.max(swing - dt * 5, 0)
+	-- aim down sights: eases in / out; others see the gun raised to eye level
+	local aimingIn = ads.Held and armed() and not weapon.Melee and not reloading() and not sliding
+	ads.Amount += ((aimingIn and 1 or 0) - ads.Amount) * math.min(dt * 14, 1)
+	if aimingIn ~= ads.Sent then
+		ads.Sent = aimingIn
+		PoseRemote:FireServer("ADS", aimingIn)
+	end
 	if not combat then
+		local firstPerson = firstPersonView()
+		-- Halo-style: the crosshair stays in the middle of the screen
+		updateReticle(weapon, firstPerson)
 		if armed() then
-			local mouse = UserInputService:GetMouseLocation()
-			crosshair.Position = UDim2.fromOffset(mouse.X, mouse.Y)
-			hitMark.Position = UDim2.fromOffset(mouse.X, mouse.Y)
 			local t = os.clock()
 			if firing and t - lastShot >= weapon.FireRate then
 				lastShot = t
@@ -1093,13 +1296,24 @@ RunService.RenderStepped:Connect(function(dt)
 			recoil = math.max(recoil - dt * 4, 0)
 		end
 		local _, humanoid, root = getCharacter()
-		if humanoid and root and humanoid.Health > 0 then
-			moveStep(dt, os.clock(), humanoid, root)
+		local alive = humanoid and root and humanoid.Health > 0
+		-- zoomed into first person at home: Roblox hides your character (and the gun in
+		-- its hand), so show the first-person gun instead
+		local wantViewmodel = alive and armed() and firstPerson
+		if wantViewmodel and not viewmodel then
+			viewmodel = buildViewmodel()
+		elseif not wantViewmodel and viewmodel then
+			viewmodel.Model:Destroy()
+			viewmodel = nil
+			muzzleFlash = nil
+		end
+		if alive then
+			local velocity = moveStep(dt, os.clock(), humanoid, root)
+			placeViewmodel(os.clock(), velocity)
 		end
 		return
 	end
-	crosshair.Position = UDim2.fromScale(0.5, 0.5)
-	hitMark.Position = UDim2.fromScale(0.5, 0.5)
+	updateReticle(weapon, true)
 	local _, humanoid, root = getCharacter()
 	if not humanoid or not root or humanoid.Health <= 0 then
 		return
@@ -1130,36 +1344,5 @@ RunService.RenderStepped:Connect(function(dt)
 
 	local velocity = moveStep(dt, t, humanoid, root)
 
-	-- Viewmodel follows the camera with a little bob and recoil
-	if viewmodel then
-		local camera = workspace.CurrentCamera
-		local speed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
-		local bob = math.sin(t * (sprinting and 14 or 10)) * math.min(speed / 30, 1) * 0.06
-		local anchor = camera.CFrame
-			* CFrame.new(0.95, -0.82 + bob, -1.75 + recoil * 0.25)
-			* CFrame.Angles(math.rad(recoil * 6), math.rad(-3), math.rad(2))
-		if reloading() then
-			-- reload: the gun dips and rolls over to swap the mag, then snaps back up
-			local p = math.clamp((t - reloadStart) / math.max(reloadEnd - reloadStart, 0.1), 0, 1)
-			local dip = math.sin(p * math.pi)
-			local kick = p > 0.6 and math.sin((p - 0.6) / 0.4 * math.pi) * 0.25 or 0
-			anchor = anchor * CFrame.new(-0.25 * dip, -0.55 * dip + kick * 0.3, 0.3 * dip) * CFrame.Angles(math.rad(-25 * dip + kick * 20), math.rad(20 * dip), math.rad(35 * dip))
-		end
-		if sliding then
-			anchor = anchor * CFrame.Angles(0, 0, math.rad(14)) * CFrame.new(-0.15, 0.1, 0)
-		end
-		if feel then
-			anchor = anchor * feel.Sway
-		end
-		if viewmodel.Melee then
-			-- blade held up and to the right, sweeps across on a swing
-			local s = math.sin(swing * math.pi)
-			anchor = camera.CFrame
-				* CFrame.new(1.0 - s * 1.6, -0.8 + bob, -1.8 - s * 0.6)
-				* CFrame.Angles(math.rad(25 - s * 50), math.rad(10 + s * 40), math.rad(-20 + s * 60))
-		end
-		for _, entry in ipairs(viewmodel.Parts) do
-			entry[1].CFrame = anchor * entry[2]
-		end
-	end
+	placeViewmodel(t, velocity)
 end)

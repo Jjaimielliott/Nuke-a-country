@@ -366,6 +366,33 @@ Config.Weapons = {
 }
 Config.WeaponMaxLevel = 20
 
+-- Aiming (Halo-style: armed = the camera aims, crosshair in the middle).
+-- Hold right mouse / L2 (or tap AIM on a phone) to aim down sights.
+Config.AimPitchLimit = math.rad(50) -- arms tilt up / down with the view, at most this far
+Config.AimShoulder = Vector3.new(1.6, 0.4, 0) -- third-person camera over the right shoulder
+Config.AimShoulderADS = Vector3.new(0.4, 0.1, 0) -- extra shoulder offset when fully aimed in
+Config.AimSightHeight = -0.42 -- first-person gun height when aimed in (0 = eye level)
+-- how much the view zooms when aimed in (0.2 = 20% narrower), by weapon class
+Config.AimZoom = { Default = 0.2, ["Sniper Rifle"] = 0.55, ["Hand Cannon"] = 0.25, ["Pulse Rifle"] = 0.28 }
+-- classes that look through a full scope when aiming in first person (others use a red dot);
+-- a weapon can override with Scope = true / false
+Config.AimScope = { ["Sniper Rifle"] = true }
+function Config.AimScoped(weapon)
+	if not weapon or weapon.Melee then
+		return false
+	end
+	if weapon.Scope ~= nil then
+		return weapon.Scope == true
+	end
+	return Config.AimScope[weapon.Class] == true
+end
+function Config.AimZoomFor(weapon)
+	if not weapon or weapon.Melee then
+		return 0
+	end
+	return weapon.AimZoom or Config.AimZoom[weapon.Class] or Config.AimZoom.Default
+end
+
 -- Faction weapons: can this player (data) buy / upgrade / equip / fire it?
 -- Weapons without a Faction are open to everyone. Server-authoritative: the client
 -- only uses this to show the lock.

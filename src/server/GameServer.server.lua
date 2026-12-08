@@ -3309,7 +3309,7 @@ end
 ---------------------------------------------------------------------------
 -- Raids on foot, by boat
 ---------------------------------------------------------------------------
-local function tracer(from, to, color)
+local function tracer(from, to, color, shooter)
 	local distance = (to - from).Magnitude
 	if distance < 0.5 then
 		return
@@ -3324,7 +3324,10 @@ local function tracer(from, to, color)
 		CFrame = CFrame.lookAt(from, to) * CFrame.new(0, 0, -distance / 2),
 		Color = color or Color3.fromRGB(255, 230, 140),
 		Material = Enum.Material.Neon,
-	}, worldFolder)
+	})
+	-- the shooter's client draws its own tracer from its first-person gun and drops this one
+	beam:SetAttribute("Shooter", shooter and shooter.UserId or nil)
+	beam.Parent = worldFolder
 	Debris:AddItem(beam, 0.08)
 end
 
@@ -3694,7 +3697,10 @@ end
 -- Arm poses while holding a weapon (R15): both arms raised to hold it forward.
 -- Works with classic Motor6D joints (C0) and the newer AnimationConstraint joints
 -- (the torso-side attachment). These changes replicate, so everyone sees the pose.
-local basePose = setmetatable({}, { __mode = "k" })
+-- Each joint's rest value is kept as an attribute ON the joint (PoseBase). It used to live
+-- in a weak table keyed by the instance, but Roblox can drop those entries while the
+-- joint still exists; the next pose then saved the already-raised angle as "rest", and
+-- poses stacked up (arms creeping up until the gun pointed at the sky).
 local function joint(character, partName, jointName)
 	local part = character and character:FindFirstChild(partName)
 	local j = part and part:FindFirstChild(jointName)
@@ -3706,12 +3712,44 @@ local function joint(character, partName, jointName)
 	else
 		return nil
 	end
-	basePose[target] = basePose[target] or target[prop]
-	return { Target = target, Prop = prop, Base = basePose[target] }
+	local base = target:GetAttribute("PoseBase")
+	if typeof(base) ~= "CFrame" then
+		base = target[prop]
+		target:SetAttribute("PoseBase", base)
+	end
+	return { Target = target, Prop = prop, Base = base, Joint = j }
+end
+
+-- How the gun sits in the right hand, independent of how the avatar's arm parts are
+-- oriented: in the arm's rest pose the barrel points down the arm and the top faces the
+-- way the torso faces; raising the arm then points it forward. Works it out from the
+-- shoulder -> elbow -> wrist joints (rest values, ignoring our pose), so avatars whose
+-- hand part is turned don't end up holding the gun sideways or pointing up.
+L.GUN_IN_TORSO = CFrame.Angles(math.rad(-90), math.pi, 0) -- barrel down, top forward
+function L.gunInHand(character)
+	local chain = CFrame.new()
+	for _, pair in ipairs({ { "RightUpperArm", "RightShoulder" }, { "RightLowerArm", "RightElbow" }, { "RightHand", "RightWrist" } }) do
+		local info = joint(character, pair[1], pair[2])
+		if not info then
+			return L.GUN_IN_TORSO -- R6 / unusual rig: the original hand-based placement
+		end
+		local j = info.Joint
+		local other = j:IsA("Motor6D") and j.C1 or (j.Attachment1 and j.Attachment1.CFrame or CFrame.new())
+		chain = chain * (info.Base * other:Inverse()).Rotation
+	end
+	return chain:Inverse() * L.GUN_IN_TORSO
+end
+-- A pose offset is given in the TORSO's frame (x = tilt forward / back, y = turn, z = out
+-- to the side), applied around the joint. Some avatars' shoulder joints are turned
+-- relative to the torso; applying the offset in the joint's own frame (Base * offset)
+-- swung their arms out sideways instead of forward. On a standard rig both are the same.
+function L.posed(info, offset)
+	local base = info.Base
+	return CFrame.new(base.Position) * offset * (base - base.Position)
 end
 local function setJoint(info, offset)
 	if info then
-		info.Target[info.Prop] = info.Base * offset
+		info.Target[info.Prop] = L.posed(info, offset)
 	end
 end
 
@@ -3724,9 +3762,11 @@ function L.holdPose(character, mode)
 	end
 	local pitch = character:GetAttribute("AimPitch") or 0
 	if mode == "Gun" then
-		setJoint(right, CFrame.Angles(math.rad(88) + pitch, 0, 0))
-		setJoint(left, CFrame.Angles(0, math.rad(-38), 0) * CFrame.Angles(math.rad(80) + pitch, 0, 0))
-		setJoint(elbow, CFrame.Angles(math.rad(20), 0, 0))
+		-- aimed in (ADS): gun brought up to eye level and pulled in to the cheek
+		local ads = character:GetAttribute("ADS") == true
+		setJoint(right, CFrame.Angles(0, ads and math.rad(14) or 0, 0) * CFrame.Angles(math.rad(ads and 96 or 88) + pitch, 0, 0))
+		setJoint(left, CFrame.Angles(0, math.rad(ads and -46 or -38), 0) * CFrame.Angles(math.rad(ads and 88 or 80) + pitch, 0, 0))
+		setJoint(elbow, CFrame.Angles(math.rad(ads and 28 or 20), 0, 0))
 	elseif mode == "Melee" then
 		setJoint(right, CFrame.Angles(math.rad(70), 0, math.rad(-10)))
 		setJoint(left, CFrame.new())
@@ -3745,7 +3785,7 @@ function L.swingPose(character)
 		return
 	end
 	local function tween(time, offset)
-		return TweenService:Create(right.Target, TweenInfo.new(time, Enum.EasingStyle.Quad), { [right.Prop] = right.Base * offset })
+		return TweenService:Create(right.Target, TweenInfo.new(time, Enum.EasingStyle.Quad), { [right.Prop] = L.posed(right, offset) })
 	end
 	local up = tween(0.08, CFrame.Angles(math.rad(150), 0, math.rad(-25)))
 	local down = tween(0.12, CFrame.Angles(math.rad(20), 0, math.rad(25)))
@@ -3768,7 +3808,7 @@ function L.slidePose(character, on)
 	local leftKnee = joint(character, "LeftLowerLeg", "LeftKnee")
 	local function set(info, offset)
 		if info then
-			TweenService:Create(info.Target, TweenInfo.new(0.1, Enum.EasingStyle.Quad), { [info.Prop] = info.Base * offset }):Play()
+			TweenService:Create(info.Target, TweenInfo.new(0.1, Enum.EasingStyle.Quad), { [info.Prop] = L.posed(info, offset) }):Play()
 		end
 	end
 	if on then
@@ -3842,7 +3882,7 @@ function L.reloadPose(character, duration)
 	task.spawn(function()
 		for _, step in ipairs(steps) do
 			local info = step[1]
-			TweenService:Create(info.Target, TweenInfo.new(step[3] * scale, Enum.EasingStyle.Quad), { [info.Prop] = info.Base * step[2] }):Play()
+			TweenService:Create(info.Target, TweenInfo.new(step[3] * scale, Enum.EasingStyle.Quad), { [info.Prop] = L.posed(info, step[2]) }):Play()
 			task.wait(step[3] * scale)
 		end
 	end)
@@ -3859,11 +3899,21 @@ R.PoseRemote.OnServerEvent:Connect(function(player, kind, value)
 		L.reloadPose(character, math.clamp(tonumber(value) or 1.5, 0.3, 4))
 	elseif kind == "Aim" and type(value) == "number" and value == value then
 		-- aim up / down: the arms follow where you point the gun
-		local pitch = math.clamp(value, -1.2, 1.2)
+		local pitch = math.clamp(value, -Config.AimPitchLimit, Config.AimPitchLimit)
 		if math.abs((character:GetAttribute("AimPitch") or 0) - pitch) > 0.03 then
 			character:SetAttribute("AimPitch", pitch)
 			local held = heldWeapon[player]
-			if held and held.Model.Parent and (combatPlot[player] or player:GetAttribute("Combat") == "PvP") and not Config.Weapons[held.Id].Melee then
+			if held and held.Model.Parent and not Config.Weapons[held.Id].Melee then
+				L.holdPose(character, "Gun")
+			end
+		end
+	elseif kind == "ADS" then
+		-- aiming down sights (looks only: damage and spread are unchanged)
+		local on = value == true or nil
+		if character:GetAttribute("ADS") ~= on then
+			character:SetAttribute("ADS", on)
+			local held = heldWeapon[player]
+			if held and held.Model.Parent and not Config.Weapons[held.Id].Melee then
 				L.holdPose(character, "Gun")
 			end
 		end
@@ -3908,9 +3958,8 @@ local function showHeldWeapon(player, id)
 	-- The meshes run barrel-along +Z out of Blender; spin them so the barrel
 	-- points down the arm rather than back over the shoulder.
 	local grip = hand.CFrame
-		* CFrame.new(0, -hand.Size.Y / 2 - 0.1, 0)
-		* CFrame.Angles(math.rad(-90), math.pi, 0)
-		* CFrame.new(0, size.Y * 0.2, size.Z * (weapon.Melee and 0.42 or 0.18))
+		* L.gunInHand(character)
+		* CFrame.new(0, size.Y * 0.2, size.Z * (weapon.Melee and 0.42 or 0.18) + hand.Size.Y / 2 + 0.1)
 	model:PivotTo(grip * bbCF:ToObjectSpace(model:GetPivot()))
 	for _, part in ipairs(model:GetDescendants()) do
 		if part:IsA("BasePart") then
@@ -3927,15 +3976,16 @@ local function showHeldWeapon(player, id)
 	L.applyHold(player)
 end
 
--- Arms up (aiming) only during an invasion; at home or with no invasion the
--- weapon is carried with the arms down.
+-- Arms up (aiming) whenever a weapon is out: at home (armed with Q), in raids and in PvP.
+-- (It used to be raids / PvP only, which left the arms hanging at home and the
+-- tracers starting from the lowered gun.)
 function L.applyHold(player)
 	local character = player.Character
 	local held = heldWeapon[player]
 	if not character then
 		return
 	end
-	if held and held.Model.Parent and (combatPlot[player] or player:GetAttribute("Combat") == "PvP") then
+	if held and held.Model.Parent then
 		local melee = Config.Weapons[held.Id].Melee
 		character:SetAttribute("HoldingGun", not melee)
 		L.holdPose(character, melee and "Melee" or "Gun")
@@ -4104,7 +4154,9 @@ R.FireRemote.OnServerEvent:Connect(function(player, origin, direction, clientMuz
 		end
 		if muzzle then
 			-- muzzle flash at the end of the barrel
-			local flash = make("Part", { Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Shape = Enum.PartType.Ball, Size = Vector3.one * 0.9, Position = muzzle, Color = weapon.Tracer, Material = Enum.Material.Neon, Transparency = 0.1 }, worldFolder)
+			local flash = make("Part", { Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Shape = Enum.PartType.Ball, Size = Vector3.one * 0.9, Position = muzzle, Color = weapon.Tracer, Material = Enum.Material.Neon, Transparency = 0.1 })
+			flash:SetAttribute("Shooter", player.UserId)
+			flash.Parent = worldFolder
 			make("PointLight", { Color = weapon.Tracer, Range = 8, Brightness = 3 }, flash)
 			Debris:AddItem(flash, 0.06)
 		end
@@ -4113,7 +4165,7 @@ R.FireRemote.OnServerEvent:Connect(function(player, origin, direction, clientMuz
 				local unit = (direction.Unit + Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * weapon.Spread * 2).Unit
 				local result = workspace:Raycast(origin, unit * weapon.Range, params)
 				local hitPosition = result and result.Position or (origin + unit * weapon.Range)
-				tracer(muzzle or (origin + unit * 2 - Vector3.new(0, 0.4, 0)), hitPosition, weapon.Tracer)
+				tracer(muzzle or (origin + unit * 2 - Vector3.new(0, 0.4, 0)), hitPosition, weapon.Tracer, player)
 				hitResult(result, hitPosition)
 			end
 		end
@@ -4160,6 +4212,10 @@ R.WeaponRemote.OnServerInvoke = function(player, action, id)
 		return false, "Unknown weapon."
 	end
 	local slot = Config.WeaponSlotIndex(id)
+	if not Config.WeaponAllowed(id, data) then
+		-- faction signature weapon: buy, upgrade and equip are for that faction only
+		return false, "Only the " .. (Config.WeaponFactionName(id) or "right faction") .. " can use the " .. weapon.Name .. "."
+	end
 	if action == "Buy" then
 		if data.Weapons[id] then
 			return false, "You already own it."
@@ -4211,10 +4267,6 @@ local function rideNuke(player)
 	local victim, targetPlot = targetPlotFor(player)
 	if not victim then
 		return false, "Pick a player as your TARGET first, then ride a nuke to their island."
-	end
-	if not Config.WeaponAllowed(id, data) then
-		-- faction signature weapon: buy, upgrade and equip are for that faction only
-		return false, "Only the " .. (Config.WeaponFactionName(id) or "right faction") .. " can use the " .. weapon.Name .. "."
 	end
 	local ok, why = canRaid(player, victim)
 	if not ok then
