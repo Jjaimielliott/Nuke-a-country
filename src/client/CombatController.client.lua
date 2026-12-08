@@ -763,7 +763,10 @@ do
 				if character:GetAttribute("HoldingGun") then
 					clear(character, ARMS)
 				end
-				if character:GetAttribute("Sliding") then
+				-- Sliding holds the time the slide ends; once it passes, the legs go
+				-- back to the normal walk / run animation by themselves.
+				local slideUntil = character:GetAttribute("Sliding")
+				if type(slideUntil) == "number" and workspace:GetServerTimeNow() < slideUntil then
 					clear(character, LEGS)
 				end
 			end

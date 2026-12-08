@@ -33,124 +33,168 @@ def gold_rib(S, pts3, w0, w1, thick=0.3):
     """flat gold seam following the surface"""
     seam(S, pts3, w=(w0 + w1) / 2, thick=thick * 0.6)
 
-# ---- 1) REAVER: the exotic hive warship - bow hooks, crystal cluster,
-#      belly spikes, swept anti-grav fins, rear plasma lance
+# ---- 1) REAVER: the exotic hive warship. Densely layered armour scales with
+#      gold rims, bow hooks, crystal cluster, belly spikes, rear plasma lance.
 def reaver(S):
-    # flattened biomechanical body: wide, low, teardrop, nose at +Y
-    alien_shell(S, [
-        (-34, 1.6, 1.2, 0, 0.9), (-30, 4.6, 3.0, 0.2, 0.8), (-24, 7.2, 4.2, 0.4, 0.72),
-        (-16, 9.2, 5.0, 0.6, 0.66), (-8, 10.0, 5.2, 0.6, 0.64), (0, 9.6, 4.9, 0.5, 0.64),
-        (8, 8.4, 4.3, 0.3, 0.66), (16, 6.6, 3.3, 0, 0.68), (23, 4.4, 2.2, -0.6, 0.74),
-        (29, 2.3, 1.2, -1.2, 0.84), (33, 0.5, 0.3, -1.6, 0.95),
-    ], n=28)
-    # ---- layered plate shells over the back, each overlapping the one behind
-    for i in range(7):
-        f = i / 6
-        y = -22 + i * 7.0
-        w = 9.8 - abs(y + 6) * 0.1
-        S["Hull"].sphere(w, (0, y, 1.6), scale=(1.0, 0.46, 0.5), segs=30, rings=15)
-        S["Dark"].sphere(w * 0.9, (0, y - 3.2, 1.4), scale=(1.0, 0.22, 0.5), segs=28, rings=13)
-        # gold edge tracing the front lip of each plate + the plasma seam behind it
-        arc(S, y + 2.9, w, w * 0.47, 1.6, 0.30, math.pi - 0.30, n=16, size=(0.5, 0.95, 0.5), corner=0.5, inset=0.99)
-        arc(S, y - 3.1, w * 0.95, w * 0.45, 1.5, 0.45, math.pi - 0.45, n=14, part="Glow", size=(0.34, 0.7, 0.34), corner=0.5, inset=0.99)
-    # ---- dorsal crystal cluster (the hive core): tall shards, varied, tilted
-    cluster = [(0.0, 10, 13.5, 0.0, -3.5, 2.0), (-2.6, 7, 10.5, -1.6, -3.0, 1.6),
-               (2.8, 7.5, 11.0, 1.7, -3.2, 1.5), (-1.4, 3.5, 8.0, -1.0, -2.6, 1.2),
-               (1.6, 3.0, 8.5, 1.1, -2.4, 1.3), (0.0, 13.5, 8.5, 0.2, -2.0, 1.1),
-               (-3.4, 12, 6.5, -1.9, -1.6, 0.9), (3.6, 11.5, 6.8, 2.0, -1.8, 0.95)]
-    for (x, y, h, dx, dy, r) in cluster:
-        crystal(S["Glow"], (x, y, 3.2), (x + dx, y + dy, 3.2 + h), r, facets=6, twist=0.3)
-        crystal(S["Trim"], (x, y, 3.0), (x + dx * 0.35, y + dy * 0.35, 3.0 + h * 0.3), r * 1.25, facets=6)
-    # ---- the four big bow hooks: crescents curving forward, glowing inner edge
+    # body profile, reused by every plate so the armour hugs the hull
+    def W(y):   # half width
+        return 10.2 * max(0.04, 1 - ((y + 4) / 33.0) ** 2) ** 0.52
+    def H(y):   # half height
+        return 5.4 * max(0.04, 1 - ((y + 4) / 33.0) ** 2) ** 0.55
+    def Z(y):   # centreline rise
+        return 0.6 - 0.0012 * y * y
+
+    # ---- inner hull: the dark shell the armour sits on
+    alien_shell(S, [(y, W(y) * 0.94, H(y) * 0.94, Z(y), 0.66) for y in
+                    (-36, -33, -29, -24, -18, -11, -4, 3, 10, 17, 23, 27, 30, 32.5)], n=30)
+    for yy in (-30, -22, -13, -3, 7, 16, 23):
+        body(S["Dark"], [(yy - 3, W(yy) * 0.95, H(yy) * 0.95, Z(yy), 0.66),
+                         (yy, W(yy) * 0.99, H(yy) * 0.99, Z(yy), 0.64),
+                         (yy + 3, W(yy) * 0.95, H(yy) * 0.95, Z(yy), 0.66)], n=24)
+
+    # ---- dorsal armour: 11 overlapping scales, each with a gold rim and a
+    #      plasma conduit in the recess behind it
+    for k in range(11):
+        y0 = -30 + k * 5.6
+        y1 = y0 + 6.6
+        lift = 0.18 + 0.30 * math.sin((k + 1) / 12 * math.pi)
+        shell_plate(S["Hull"], y0, y1, W, H, Z, 0.30, math.pi - 0.30,
+                    thick=0.42, out=lift, n=22, m=5, corner=0.6, taper=0.16)
+        plate_edge(S, y1 - 0.15, W, H, Z, 0.34, math.pi - 0.34, lift + 0.44, n=22, size=(0.5, 0.75, 0.5))
+        plate_edge(S, y0 + 0.5, W, H, Z, 0.52, math.pi - 0.52, lift - 0.1, n=18, part="Glow", size=(0.34, 0.55, 0.34))
+        # sub-plates nested on top, so the surface keeps breaking up
+        for m in range(3):
+            aa = 0.58 + m * 0.68
+            shell_plate(S["Dark"], y0 + 1.2, y1 - 1.4, W, H, Z, aa, aa + 0.42,
+                        thick=0.22, out=lift + 0.46, n=6, m=3, corner=0.6)
+            shell_plate(S["Dark"], y0 + 1.2, y1 - 1.4, W, H, Z, math.pi - aa - 0.42, math.pi - aa,
+                        thick=0.22, out=lift + 0.46, n=6, m=3, corner=0.6)
+
+    # ---- flank armour: a second, offset row of scales low on each side
+    for k in range(10):
+        y0 = -28 + k * 5.6
+        y1 = y0 + 5.2
+        lift = 0.14 + 0.2 * math.sin((k + 1) / 11 * math.pi)
+        for a0, a1 in ((-0.34, 0.30), (math.pi - 0.30, math.pi + 0.34)):
+            shell_plate(S["Hull"], y0, y1, W, H, Z, a0, a1, thick=0.3, out=lift * 0.4, n=10, m=4, corner=0.6, taper=0.14)
+            plate_edge(S, y1 - 0.2, W, H, Z, a0 + 0.04, a1 - 0.04, lift * 0.4 + 0.32, n=9, size=(0.38, 0.55, 0.38))
+        for sx in (-1, 1):
+            S["Glow"].box((0.34, 4.0, 0.46), (sx * (W((y0 + y1) / 2) + lift + 0.1), (y0 + y1) / 2, Z((y0 + y1) / 2) + 0.2))
+
+    # ---- belly plates
+    for k in range(8):
+        y0 = -26 + k * 6.2
+        shell_plate(S["Dark"], y0, y0 + 5.6, W, H, Z, math.pi + 0.5, 2 * math.pi - 0.5,
+                    thick=0.34, out=0.1, n=16, m=4, corner=0.6, taper=0.2)
+        plate_edge(S, y0 + 5.4, W, H, Z, math.pi + 0.6, 2 * math.pi - 0.6, 0.46, n=14, size=(0.4, 0.6, 0.4))
+
+    # ---- dorsal crystal cluster (the hive core)
+    for (x, y, h, dx, dy, r) in [(0.0, 10, 14.0, 0.0, -3.5, 2.1), (-2.8, 7, 11.0, -1.7, -3.0, 1.7),
+                                 (3.0, 7.5, 11.5, 1.8, -3.2, 1.6), (-1.5, 3.5, 8.5, -1.1, -2.6, 1.3),
+                                 (1.7, 3.0, 9.0, 1.2, -2.4, 1.4), (0.0, 13.5, 9.0, 0.3, -2.0, 1.2),
+                                 (-3.6, 12, 7.0, -2.0, -1.6, 1.0), (3.8, 11.5, 7.2, 2.1, -1.8, 1.0),
+                                 (-1.8, 16, 6.0, -1.0, -1.4, 0.8), (2.0, 15.5, 6.2, 1.1, -1.5, 0.85)]:
+        base = (x, y, Z(y) + H(y) * 0.72)
+        crystal(S["Glow"], base, (x + dx, y + dy, base[2] + h), r, facets=6, twist=0.3)
+        crystal(S["Trim"], base, (x + dx * 0.3, y + dy * 0.3, base[2] + h * 0.26), r * 1.3, facets=6)
+    # gold collar around the cluster
+    for k in range(14):
+        a = k * math.tau / 14
+        S["Trim"].box((0.55, 0.55, 1.5), (math.cos(a) * 5.2, 9 + math.sin(a) * 6.5, Z(9) + H(9) * 0.6), rot=[('Z', math.degrees(a))], bevel=0.1)
+
     for sx in (-1, 1):
-        for k, (z0, zdrop, out, reach, wid, th) in enumerate((
-                (3.4, 3.0, 9.5, 48, 3.4, 1.5),     # upper hook, sweeping up and out
-                (-3.0, -5.5, 7.0, 42, 2.8, 1.25),  # lower hook, sweeping down and out
-        )):
+        # ---- four bow hooks: crescents curving forward, glowing conduits, ribbed
+        for k, (z0, zdrop, out, reach, wid, th) in enumerate(((3.6, 3.2, 10.0, 50, 3.5, 1.6),
+                                                              (-3.2, -5.8, 7.4, 43, 2.9, 1.3))):
             pts, widths = [], []
-            for m in range(7):
-                tt = m / 6
-                # curve out then hook back in toward the centreline
-                x = sx * (4.0 + out * math.sin(tt * 1.75) - out * 0.42 * tt * tt)
+            for m in range(9):
+                tt = m / 8
+                x = sx * (4.2 + out * math.sin(tt * 1.75) - out * 0.42 * tt * tt)
                 y = 12 + (reach - 12) * (0.25 * tt + 0.75 * tt ** 0.8)
                 z = z0 + zdrop * (tt ** 1.6)
-                pts.append((x, y, z))
-                widths.append(wid * (1 - 0.92 * tt ** 1.5) + 0.2)
+                pts.append((x, y, z)); widths.append(wid * (1 - 0.92 * tt ** 1.5) + 0.2)
             blade(S["Hull"], pts, widths, th)
-            # gold spine + plasma conduit running the length of the hook
-            for m in range(6):
-                px, py, pz = pts[m]
-                nx, ny, nz = pts[m + 1]
+            for m in range(8):
+                px, py, pz = pts[m]; nx, ny, nz = pts[m + 1]
                 L = math.dist((px, py, pz), (nx, ny, nz))
                 yaw = math.degrees(math.atan2(nx - px, ny - py))
                 pit = math.degrees(math.atan2(nz - pz, math.hypot(nx - px, ny - py)))
-                S["Glow"].box((0.42, L, 0.42), ((px + nx) / 2, (py + ny) / 2, (pz + nz) / 2 + th * 0.72),
-                              rot=[('X', -pit), ('Z', -yaw)])
-                S["Trim"].box((widths[m] * 1.5, L, 0.3), ((px + nx) / 2, (py + ny) / 2, (pz + nz) / 2 - th * 0.75),
-                              rot=[('X', -pit), ('Z', -yaw)])
-            # a crystal tip on the end of each hook
-            crystal(S["Glow"], pts[-2], (pts[-1][0] * 0.82, pts[-1][1] + 4.5, pts[-1][2] + zdrop * 0.2), 0.9 - k * 0.15, facets=6)
-    # ---- belly spikes: a row of downward cones, biggest amidships
-    for i in range(7):
-        f = i / 6
-        y = 18 - i * 5.5
-        r = 0.9 + 0.8 * math.sin(f * math.pi)
-        h = 3.5 + 4.0 * math.sin(f * math.pi)
-        crystal(S["Glow"], (0, y, -3.4), (0, y - 1.0, -3.4 - h), r, facets=6, twist=0.2)
-        crystal(S["Trim"], (0, y, -3.0), (0, y - 0.4, -3.0 - h * 0.34), r * 1.3, facets=6)
-    for sx in (-1, 1):
-        for i in range(4):
-            y = 11 - i * 7
-            crystal(S["Glow"], (sx * 4.2, y, -2.8), (sx * 5.2, y - 0.8, -2.8 - (2.6 + 2.0 * math.sin(i / 3 * math.pi))), 0.8, facets=5)
-        # ---- swept anti-gravity fins along the flanks (crescents)
+                mx, my, mz = (px + nx) / 2, (py + ny) / 2, (pz + nz) / 2
+                S["Glow"].box((0.46, L, 0.46), (mx, my, mz + th * 0.74), rot=[('X', -pit), ('Z', -yaw)])
+                S["Trim"].box((widths[m] * 1.55, L, 0.32), (mx, my, mz - th * 0.78), rot=[('X', -pit), ('Z', -yaw)])
+                # ribs across the hook
+                if m % 2 == 0:
+                    S["Trim"].box((widths[m] * 2.1, 0.45, th * 1.5), (mx, my, mz), rot=[('X', -pit), ('Z', -yaw)], bevel=0.08)
+                S["Dark"].box((widths[m] * 1.3, L * 0.8, th * 0.7), (mx, my, mz - th * 0.35), rot=[('X', -pit), ('Z', -yaw)], bevel=0.1)
+            crystal(S["Glow"], pts[-2], (pts[-1][0] * 0.82, pts[-1][1] + 5.0, pts[-1][2] + zdrop * 0.2), 1.0 - k * 0.15, facets=6)
+        # ---- swept anti-gravity fins
         for k, (y0, span, drop, zb) in enumerate(((-1, 19, -4.0, 0.5), (-13, 16, -2.5, -1.5), (-24, 12, -1.5, 0.5))):
-            w = 9.6 - abs(y0 + 6) * 0.1
-            pts = [(sx * (w * 0.75 + span * 0.46 * tt), y0 - span * 0.55 * tt, zb + drop * tt * tt) for tt in (0, 0.35, 0.7, 1.0)]
-            blade(S["Hull"], pts, [2.8 - k * 0.4, 2.1 - k * 0.3, 1.2 - k * 0.2, 0.15], 0.7)
+            w = W(y0) * 0.8
+            pts = [(sx * (w + span * 0.46 * tt), y0 - span * 0.55 * tt, zb + drop * tt * tt) for tt in (0, 0.35, 0.7, 1.0)]
+            blade(S["Hull"], pts, [2.9 - k * 0.4, 2.2 - k * 0.3, 1.3 - k * 0.2, 0.15], 0.75)
             for m in range(3):
                 px, py, pz = pts[m]; nx, ny, nz = pts[m + 1]
                 L = math.dist((px, py, pz), (nx, ny, nz))
                 yaw = math.degrees(math.atan2(nx - px, ny - py))
                 pit = math.degrees(math.atan2(nz - pz, math.hypot(nx - px, ny - py)))
-                S["Glow"].box((0.34, L, 0.34), ((px + nx) / 2, (py + ny) / 2, (pz + nz) / 2 + 0.55), rot=[('X', -pit), ('Z', -yaw)])
-        # flank plating ribs that wrap the section
+                S["Glow"].box((0.36, L, 0.36), ((px + nx) / 2, (py + ny) / 2, (pz + nz) / 2 + 0.58), rot=[('X', -pit), ('Z', -yaw)])
+                S["Trim"].box((1.6 - m * 0.3, 0.4, 0.8), ((px + nx) / 2, (py + ny) / 2, (pz + nz) / 2), rot=[('X', -pit), ('Z', -yaw)], bevel=0.08)
+        # ---- plasma vents set into the flanks
+        for k in range(5):
+            y = -16 + k * 8
+            w = W(y)
+            S["Dark"].cyl(1.6, 1.25, 2.4, (sx * (w - 0.5), y, Z(y) - 1.0), axis='X', segs=22)
+            S["Glow"].cyl(1.05, 0.95, 0.55, (sx * (w + 0.9), y, Z(y) - 1.0), axis='X', segs=20)
+            for m in range(6):
+                a = m * math.tau / 6
+                S["Trim"].box((0.5, 0.34, 0.34), (sx * (w + 0.55), y + math.cos(a) * 1.5, Z(y) - 1.0 + math.sin(a) * 1.5))
+        # ---- belly side spikes
         for i in range(5):
-            y = -22 + i * 11.0
-            w = 9.6 - abs(y + 6) * 0.1
-            S["Glow"].box((0.3, 7.0, 0.5), (sx * w * 0.99, y, 0.6))
-        # plasma vents in the flanks
-        for k in range(4):
-            y = -14 + k * 8
-            w = 9.5 - abs(y + 6) * 0.1
-            S["Dark"].cyl(1.5, 1.2, 2.2, (sx * (w - 0.8), y, -1.2), axis='X', segs=20)
-            S["Glow"].cyl(1.0, 0.9, 0.5, (sx * (w + 0.6), y, -1.2), axis='X', segs=18)
-    # ---- rear plasma lance: emitter rings and a long glowing beam spike
-    S["Dark"].cyl(3.0, 2.0, 10, (0, -31, 0.4), axis='Y', segs=28)
-    for k in range(5):
-        torus(S["Trim"], 2.6 - k * 0.22, 0.3, (0, -28 - k * 2.2, 0.4), axis='Y', segs=34, minor=10)
-    S["Glow"].cyl(1.7, 1.5, 3.0, (0, -37.5, 0.4), axis='Y', segs=26)
-    S["Glow"].cyl(1.3, 0.12, 12.0, (0, -45, 0.4), axis='Y', segs=22)
-    for sx in (-1, 1):
-        # outboard plasma conduits feeding the lance
-        S["Dark"].cyl(1.5, 1.1, 14, (sx * 5.0, -26, -0.6), axis='Y', segs=22)
-        S["Glow"].cyl(1.0, 0.9, 0.6, (sx * 5.0, -33.4, -0.6), axis='Y', segs=18)
-        crystal(S["Glow"], (sx * 5.2, -20, 1.4), (sx * 7.0, -30, 4.0), 0.8, facets=5)
-    # ---- belly reactor eye
-    S["Dark"].sphere(5.6, (0, -4, -3.0), scale=(1.0, 1.9, 0.5), segs=34, rings=17)
-    S["Glow"].sphere(2.9, (0, -3, -5.8), segs=34, rings=18)
-    torus(S["Trim"], 3.4, 0.36, (0, -3, -5.6), segs=44, minor=12)
+            y = 12 - i * 7
+            crystal(S["Glow"], (sx * 4.4, y, Z(y) - H(y) * 0.8), (sx * 5.6, y - 0.9, Z(y) - H(y) * 0.8 - (2.8 + 2.2 * math.sin(i / 4 * math.pi))), 0.85, facets=5)
+
+    # ---- belly spine of downward spikes
+    for i in range(8):
+        f = i / 7
+        y = 19 - i * 5.2
+        r = 0.9 + 0.85 * math.sin(f * math.pi)
+        h = 3.6 + 4.4 * math.sin(f * math.pi)
+        base = (0, y, Z(y) - H(y) * 0.92)
+        crystal(S["Glow"], base, (0, y - 1.1, base[2] - h), r, facets=6, twist=0.2)
+        crystal(S["Trim"], base, (0, y - 0.4, base[2] - h * 0.3), r * 1.35, facets=6)
+
+    # ---- rear plasma lance
+    S["Dark"].cyl(3.1, 2.0, 11, (0, -32, 0.4), axis='Y', segs=30)
+    for k in range(6):
+        torus(S["Trim"], 2.7 - k * 0.2, 0.3, (0, -28.5 - k * 2.1, 0.4), axis='Y', segs=36, minor=11)
     for k in range(10):
         a = k * math.tau / 10
-        crystal(S["Trim"], (math.cos(a) * 3.7, -3 + math.sin(a) * 3.7, -4.6), (math.cos(a) * 4.5, -3 + math.sin(a) * 4.5, -7.2), 0.4, facets=5)
-    # ---- forward sensor eye between the hooks
-    S["Glow"].sphere(1.8, (0, 24, 0.9), scale=(1.8, 1.1, 0.7), segs=28, rings=14)
-    arc(S, 23, 3.0, 2.0, 0.9, 0.35, math.pi - 0.35, n=9, size=(0.55, 1.1, 0.3))
-    # a few inset panels only - the plates should read clean
+        S["Trim"].box((0.4, 9.0, 0.4), (math.cos(a) * 2.6, -31, 0.4 + math.sin(a) * 2.6), rot=[('Y', -math.degrees(a))])
+    S["Glow"].cyl(1.8, 1.5, 3.2, (0, -38.5, 0.4), axis='Y', segs=28)
+    S["Glow"].cyl(1.35, 0.12, 13.0, (0, -46, 0.4), axis='Y', segs=24)
     for sx in (-1, 1):
-        for i in range(4):
-            y = -16 + i * 10
-            w = 9.5 - abs(y + 6) * 0.1
-            S["Dark"].box((0.5, 5.5, 2.0), (sx * w * 0.96, y, -1.6), bevel=0.2)
+        S["Dark"].cyl(1.6, 1.1, 15, (sx * 5.4, -26, -0.6), axis='Y', segs=24)
+        for k in range(5):
+            torus(S["Trim"], 1.5, 0.18, (sx * 5.4, -21 + k * -2.6, -0.6), axis='Y', segs=24, minor=8)
+        S["Glow"].cyl(1.0, 0.9, 0.6, (sx * 5.4, -34, -0.6), axis='Y', segs=20)
+        crystal(S["Glow"], (sx * 5.6, -20, 1.6), (sx * 7.6, -31, 4.4), 0.85, facets=5)
+
+    # ---- belly reactor eye
+    S["Dark"].sphere(5.8, (0, -4, -3.2), scale=(1.0, 1.9, 0.5), segs=36, rings=18)
+    S["Glow"].sphere(3.0, (0, -3, -6.0), segs=36, rings=20)
+    torus(S["Trim"], 3.6, 0.36, (0, -3, -5.8), segs=48, minor=13)
+    torus(S["Trim"], 4.8, 0.26, (0, -3, -5.0), segs=48, minor=11)
+    for k in range(12):
+        a = k * math.tau / 12
+        crystal(S["Trim"], (math.cos(a) * 3.9, -3 + math.sin(a) * 3.9, -4.8), (math.cos(a) * 4.8, -3 + math.sin(a) * 4.8, -7.6), 0.42, facets=5)
+
+    # ---- forward sensor eye and prow collar
+    S["Glow"].sphere(1.9, (0, 25, 1.0), scale=(1.8, 1.1, 0.7), segs=30, rings=15)
+    plate_edge(S, 23.5, W, H, Z, 0.3, math.pi - 0.3, 0.5, n=18, size=(0.5, 0.8, 0.5))
+    plate_edge(S, 20.0, W, H, Z, 0.3, math.pi - 0.3, 0.5, n=18, part="Glow", size=(0.34, 0.5, 0.34))
+    for sx in (-1, 1):
+        for k in range(4):
+            S["Trim"].box((0.45, 2.6, 0.45), (sx * (W(21 + k * 2) * 0.75), 21 + k * 2, Z(21) + H(21) * 0.5))
 
 # ---- 2) BLADE: a fast alien dart, swept crystal wings
 def blade_ship(S):
@@ -196,6 +240,18 @@ def blade_ship(S):
     S["Glow"].cyl(0.6, 0.22, 3.2, (0, 31.5, -1.6), axis='Y', segs=18)
     glowline(S, [(-22, 1.8, 4.5), (0, 2.5, 5.0), (22, 1.4, 2.4)], thick=0.26)
     glowline(S, [(-20, -2.0, 4.8), (10, -2.0, 3.6)], thick=0.2)
+    # layered spine scales with gold rims
+    def LW(y):
+        return 5.6 * max(0.05, 1 - ((y + 2) / 30.0) ** 2) ** 0.45
+    def LH(y):
+        return 3.4 * max(0.05, 1 - ((y + 2) / 30.0) ** 2) ** 0.5
+    for k in range(8):
+        y0 = -24 + k * 5.2
+        lift = 0.12 + 0.22 * math.sin((k + 1) / 9 * math.pi)
+        shell_plate(S["Hull"], y0, y0 + 5.6, LW, LH, lambda y: 0.0, 0.3, math.pi - 0.3, thick=0.32, out=lift, n=16, m=4, corner=0.6, taper=0.16)
+        plate_edge(S, y0 + 5.4, LW, LH, lambda y: 0.0, 0.34, math.pi - 0.34, lift + 0.34, n=16, size=(0.42, 0.6, 0.42))
+        plate_edge(S, y0 + 0.5, LW, LH, lambda y: 0.0, 0.55, math.pi - 0.55, lift - 0.06, n=12, part="Glow", size=(0.3, 0.45, 0.3))
+        shell_plate(S["Dark"], y0, y0 + 5.0, LW, LH, lambda y: 0.0, math.pi + 0.5, 2 * math.pi - 0.5, thick=0.26, out=0.06, n=12, m=3, corner=0.6, taper=0.2)
     greeble(S, -20, 18, 5.2, 0.2, rows=9, cols=2, seed=22)
 
 # ---- 3) BLOOM: an alien crystal-bloom mothership (ring of petals + core)
@@ -236,13 +292,27 @@ def bloom(S):
     S["Glow"].sphere(3.6, (0, 20, 0.5), segs=36, rings=20)
     torus(S["Trim"], 4.4, 0.4, (0, 20, 0.5), axis='Y', segs=48, minor=13)
     torus(S["Trim"], 5.6, 0.3, (0, 17.5, 0.5), axis='Y', segs=48, minor=11)
-    # body ribs and crystal clusters
-    for i in range(9):
-        y = -24 + i * 5.6
-        w = 8.8 - abs(y + 6) * 0.1
-        arc(S, y + 1.0, w + 0.3, (w + 0.3) * 0.88, 0.3, 0.0, math.pi, n=13, size=(0.6, 1.3, 0.32))
-        if i % 2 == 0:
-            crystal(S["Glow"], (0, y, w * 0.9), (0, y - 2, w * 0.9 + 5.5), 1.2, facets=6, twist=0.3)
+    # layered armour scales with gold rims, like the rest of the Hive fleet
+    def BW(y):
+        return 9.4 * max(0.05, 1 - ((y + 2) / 33.0) ** 2) ** 0.5
+    def BH(y):
+        return 8.0 * max(0.05, 1 - ((y + 2) / 33.0) ** 2) ** 0.52
+    def BZ(y):
+        return 0.2
+    for k in range(9):
+        y0 = -27 + k * 5.0
+        lift = 0.16 + 0.28 * math.sin((k + 1) / 10 * math.pi)
+        shell_plate(S["Hull"], y0, y0 + 5.8, BW, BH, BZ, 0.25, math.pi - 0.25, thick=0.4, out=lift, n=20, m=5, corner=0.68, taper=0.15)
+        plate_edge(S, y0 + 5.6, BW, BH, BZ, 0.3, math.pi - 0.3, lift + 0.42, n=20, size=(0.48, 0.7, 0.48))
+        plate_edge(S, y0 + 0.6, BW, BH, BZ, 0.5, math.pi - 0.5, lift - 0.08, n=16, part="Glow", size=(0.32, 0.5, 0.32))
+        for m in range(3):
+            aa = 0.55 + m * 0.7
+            shell_plate(S["Dark"], y0 + 1.0, y0 + 4.6, BW, BH, BZ, aa, aa + 0.4, thick=0.2, out=lift + 0.44, n=6, m=3, corner=0.68)
+            shell_plate(S["Dark"], y0 + 1.0, y0 + 4.6, BW, BH, BZ, math.pi - aa - 0.4, math.pi - aa, thick=0.2, out=lift + 0.44, n=6, m=3, corner=0.68)
+        shell_plate(S["Dark"], y0, y0 + 5.0, BW, BH, BZ, math.pi + 0.45, 2 * math.pi - 0.45, thick=0.3, out=0.08, n=14, m=4, corner=0.68, taper=0.2)
+    for i in range(5):
+        y = -22 + i * 9
+        crystal(S["Glow"], (0, y, BZ(y) + BH(y) * 0.95), (0, y - 2, BZ(y) + BH(y) * 0.95 + 5.5), 1.2, facets=6, twist=0.3)
     for sx in (-1, 1):
         for k in range(4):
             y = -18 + k * 8

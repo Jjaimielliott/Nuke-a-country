@@ -1191,11 +1191,71 @@ local function clearDefenseParts(plot)
 	end
 end
 
-local function buildSoldier(plot, i)
+-- ---------------------------------------------------------------------
+-- Troops. Each one is built from five limb groups (torso, two arms, two
+-- legs) joined with Motor6Ds, so they actually walk their patrol instead
+-- of sliding. Which rank turns up depends on how far the Barracks is
+-- upgraded: a militia of locals at first, marines later, drop troopers
+-- at the top, with the odd civilian wandering the base early on.
+-- ---------------------------------------------------------------------
+L.walking = setmetatable({}, { __mode = "k" })
+L.TROOP_JOINTS = { -- in model space, feet at y = 0 (see the Blender script)
+	Hip = 2.78,
+	ShoulderY = 4.26,
+	ShoulderX = 0.78,
+	Height = 5.9,
+}
+L.TROOP_LOOKS = {
+	Civilian = { Body = Color3.fromRGB(150, 140, 120), Trim = Color3.fromRGB(95, 88, 76), Dark = Color3.fromRGB(58, 52, 46), Skin = Color3.fromRGB(205, 160, 125), SkinMat = Enum.Material.SmoothPlastic },
+	Militia = { Body = Color3.fromRGB(96, 106, 72), Trim = Color3.fromRGB(62, 70, 48), Dark = Color3.fromRGB(38, 38, 36), Skin = Color3.fromRGB(205, 160, 125), SkinMat = Enum.Material.SmoothPlastic },
+	Marine = { Body = Color3.fromRGB(78, 92, 72), Trim = Color3.fromRGB(48, 56, 46), Dark = Color3.fromRGB(30, 32, 32), Skin = Color3.fromRGB(205, 160, 125), SkinMat = Enum.Material.SmoothPlastic },
+	SpecOps = { Body = Color3.fromRGB(46, 50, 56), Trim = Color3.fromRGB(26, 28, 32), Dark = Color3.fromRGB(16, 16, 18), Skin = Color3.fromRGB(90, 190, 240), SkinMat = Enum.Material.Neon },
+}
+-- a little colour drift so a squad isn't a row of clones
+local function tinted(colour, amount)
+	local h, sat, v = colour:ToHSV()
+	return Color3.fromHSV((h + (math.random() - 0.5) * amount) % 1,
+		math.clamp(sat + (math.random() - 0.5) * amount, 0, 1),
+		math.clamp(v + (math.random() - 0.5) * amount * 1.4, 0.05, 1))
+end
+
+function L.troopRank(level, index)
+	if level >= 9 then
+		return index % 3 == 0 and "Marine" or "SpecOps"
+	elseif level >= 6 then
+		return index % 3 == 0 and "Militia" or "Marine"
+	elseif level >= 3 then
+		return index % 4 == 0 and "Civilian" or "Militia"
+	end
+	return index % 2 == 0 and "Civilian" or "Militia"
+end
+
+-- Build one limb group as a rigid sub-assembly and hang it off the torso
+local function attachLimb(torsoPart, parts, jointLocal)
+	if #parts == 0 then
+		return nil
+	end
+	local root = parts[1]
+	for i = 2, #parts do
+		weldTo(root, parts[i])
+	end
+	-- C0 puts the joint at the hip / shoulder; C1 is chosen so the limb stays
+	-- exactly where the import left it while Transform is identity.
+	local motor = make("Motor6D", {
+		Part0 = torsoPart,
+		Part1 = root,
+		C0 = CFrame.new(jointLocal),
+		C1 = root.CFrame:ToObjectSpace(torsoPart.CFrame * CFrame.new(jointLocal)),
+	}, torsoPart)
+	return motor
+end
+
+local function buildSoldier(plot, i, level)
 	local angle = math.rad((i - 1) * 30)
 	local center = L.at(plot, "Barracks", Vector3.new(30, 0, 18))
 	local p = center + Vector3.new(math.cos(angle) * 18, 0, math.sin(angle) * 18)
 	local facing = CFrame.lookAt(p + Vector3.new(0, 3, 0), p + Vector3.new(0, 3, 0) + (p - center))
+	local rank = L.troopRank(level or 1, i)
 	local torso = make("Part", {
 		Name = "Soldier",
 		Anchored = true,
@@ -1214,14 +1274,24 @@ local function buildSoldier(plot, i)
 	piece(Vector3.new(1.2, 1.2, 1.2), CFrame.new(0, 1.6, 0), Color3.fromRGB(205, 160, 125))
 	piece(Vector3.new(1.5, 0.7, 1.5), CFrame.new(0, 2.3, 0), Color3.fromRGB(70, 85, 50), Enum.Material.Metal)
 	piece(Vector3.new(0.4, 0.4, 3), CFrame.new(0.9, 0, -1.2), Color3.fromRGB(30, 30, 30), Enum.Material.Metal)
-	-- Blender soldier if imported: hide the blocks, weld the meshes to the torso
-	local soldierModel = assembleModel({ "Soldier_Body", "Soldier_Trim", "Soldier_Dark", "Soldier_Skin" }, CFrame.new(p) * facing.Rotation, nil, "bottom")
+
+	-- Blender troop: five limb groups assembled as one figure, then split
+	local groups, names = { "Torso", "ArmL", "ArmR", "LegL", "LegR" }, {}
+	for _, group in ipairs(groups) do
+		for _, suffix in ipairs({ "Body", "Trim", "Dark", "Skin" }) do
+			table.insert(names, string.format("Soldier_%s_%s_%s", rank, group, suffix))
+		end
+	end
+	local soldierModel = assembleModel(names, CFrame.new(p) * facing.Rotation, nil, "bottom")
+	local motors = nil
 	if soldierModel then
+		local look = L.TROOP_LOOKS[rank] or L.TROOP_LOOKS.Militia
+		local body, trim, dark = tinted(look.Body, 0.1), tinted(look.Trim, 0.08), look.Dark
 		paintBySuffix(soldierModel, {
-			Body = { Color3.fromRGB(85, 100, 60), Enum.Material.Fabric },
-			Trim = { Color3.fromRGB(60, 70, 45), Enum.Material.Fabric },
-			Dark = { Color3.fromRGB(30, 30, 30), Enum.Material.Metal },
-			Skin = { Color3.fromRGB(205, 160, 125), Enum.Material.SmoothPlastic },
+			Body = { body, Enum.Material.Fabric },
+			Trim = { trim, rank == "Civilian" and Enum.Material.Fabric or Enum.Material.Metal },
+			Dark = { dark, Enum.Material.Metal },
+			Skin = { look.Skin, look.SkinMat },
 		})
 		torso.Transparency = 1
 		for _, child in ipairs(torso:GetChildren()) do
@@ -1229,22 +1299,46 @@ local function buildSoldier(plot, i)
 				child.Transparency = 1
 			end
 		end
+		-- how much the imported figure was scaled, so the joints line up
+		local _, size = soldierModel:GetBoundingBox()
+		local scale = size.Y / L.TROOP_JOINTS.Height
+		local byGroup = {}
 		for _, part in ipairs(soldierModel:GetDescendants()) do
 			if part:IsA("BasePart") then
 				part.Anchored = false
 				part.Massless = true
 				part.CanQuery = true
-				weldTo(torso, part)
+				local group = string.match(part.Name, "^Soldier_%a+_(%a+)_")
+				byGroup[group or "Torso"] = byGroup[group or "Torso"] or {}
+				table.insert(byGroup[group or "Torso"], part)
 			end
 		end
+		-- the torso group welds straight to the hit box; the limbs get motors
+		for _, part in ipairs(byGroup.Torso or {}) do
+			weldTo(torso, part)
+		end
+		-- joint positions relative to the torso part (its centre sits 3 above the ground)
+		local hipY = (L.TROOP_JOINTS.Hip * scale) - 3
+		local shoulderY = (L.TROOP_JOINTS.ShoulderY * scale) - 3
+		local shoulderX = L.TROOP_JOINTS.ShoulderX * scale
+		motors = {
+			ArmR = attachLimb(torso, byGroup.ArmR or {}, Vector3.new(shoulderX, shoulderY, 0)),
+			ArmL = attachLimb(torso, byGroup.ArmL or {}, Vector3.new(-shoulderX, shoulderY, 0)),
+			LegR = attachLimb(torso, byGroup.LegR or {}, Vector3.new(0.42 * scale, hipY, 0)),
+			LegL = attachLimb(torso, byGroup.LegL or {}, Vector3.new(-0.42 * scale, hipY, 0)),
+		}
 		soldierModel.Parent = torso
 	end
 
 	local patrol = TweenInfo.new(2 + math.random() * 2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
 	local tween = TweenService:Create(torso, patrol, { CFrame = facing * CFrame.new(3, 0, 0) })
 	tween:Play()
-	local record = { Kind = "Soldier", Plot = plot, Root = torso, Tween = tween, Health = Config.SoldierHealth, NextShot = 0 }
+	local record = { Kind = "Soldier", Plot = plot, Root = torso, Tween = tween, Rank = rank,
+		Motors = motors, Phase = math.random() * 10, Health = Config.SoldierHealth, NextShot = 0 }
 	table.insert(plot.Soldiers, record)
+	if L.walking and motors then
+		L.walking[record] = true
+	end
 	defenseByPart[torso] = record
 	for _, child in ipairs(torso:GetChildren()) do
 		if child:IsA("BasePart") then
@@ -1252,6 +1346,43 @@ local function buildSoldier(plot, i)
 		end
 	end
 end
+
+-- The walk cycle: arms and legs swing in time with how fast the body is
+-- actually moving, so a troop standing still just breathes.
+task.spawn(function()
+	local last = {}
+	while true do
+		local dt = task.wait(0.05)
+		for record in pairs(L.walking) do
+			local root, motors = record.Root, record.Motors
+			if not root or not root.Parent or not motors then
+				L.walking[record] = nil
+				continue
+			end
+			local here = root.Position
+			local before = last[record]
+			local speed = before and (here - before).Magnitude / math.max(dt, 0.001) or 0
+			last[record] = here
+			record.Phase += dt * (3.2 + speed * 1.4)
+			local stride = math.clamp(speed / 6, 0, 1)
+			local swing = math.sin(record.Phase) * (0.12 + stride * 0.85)
+			local lift = math.max(0, math.cos(record.Phase)) * stride * 0.35
+			if motors.LegR then
+				motors.LegR.Transform = CFrame.Angles(swing, 0, 0)
+			end
+			if motors.LegL then
+				motors.LegL.Transform = CFrame.Angles(-swing, 0, 0)
+			end
+			if motors.ArmR then
+				motors.ArmR.Transform = CFrame.Angles(-swing * 0.7, 0, 0)
+			end
+			if motors.ArmL then
+				motors.ArmL.Transform = CFrame.Angles(swing * 0.7, 0, 0)
+			end
+			local _ = lift
+		end
+	end
+end)
 
 local function buildTroopTurret(plot, spot)
 	local p = plot.Origin + spot
@@ -1332,7 +1463,7 @@ local function rebuildBarracks(plot, data)
 	plot.Soldiers = {}
 	plot.TroopTurrets = {}
 	for i = 1, data.Upgrades.Soldiers do
-		buildSoldier(plot, i)
+		buildSoldier(plot, i, data.Upgrades.Soldiers)
 	end
 	for i = 1, math.min(data.Upgrades.TroopTurrets, #L.TROOP_TURRET_SPOTS) do
 		buildTroopTurret(plot, L.TROOP_TURRET_SPOTS[i])
@@ -1902,7 +2033,7 @@ function L.buildAirbase(plot)
 			Size = Vector3.new(22, 0.8, 2 * r * math.sin(math.pi / 14) + 0.3),
 			CFrame = CFrame.new(pos) * CFrame.Angles(math.pi / 2 - theta, 0, 0),
 			Color = metal,
-			Material = Enum.Material.CorrugatedSteel,
+			Material = Enum.Material.DiamondPlate,
 		}, folder)
 	end
 	for y = 1, 11, 2 do
@@ -3610,7 +3741,10 @@ function L.slidePose(character, on)
 		set(rightKnee, CFrame.Angles(math.rad(-85), 0, 0))
 		set(leftHip, CFrame.Angles(math.rad(48), 0, math.rad(-10)))
 		set(leftKnee, CFrame.Angles(math.rad(-100), 0, 0))
-		character:SetAttribute("Sliding", true)
+		-- The attribute is the time the slide runs OUT, not just a flag: if the
+		-- "slide off" message never arrives, everyone's legs still go back to the
+		-- walk animation on their own instead of sticking in a crouch.
+		character:SetAttribute("Sliding", now() + Config.SlideTime + 0.35)
 		-- dust kicked up behind you
 		local rootPart = character:FindFirstChild("HumanoidRootPart")
 		if rootPart and not rootPart:FindFirstChild("SlideDust") then
@@ -4763,11 +4897,29 @@ local function makeLeaderstats(player)
 	setPlayerStats(player)
 end
 
+-- If a slide somehow outlives its timer (a dropped message, a death mid-slide),
+-- put the legs back to the walk animation rather than leaving the player crouched.
+task.spawn(function()
+	while true do
+		task.wait(0.5)
+		for _, player in ipairs(Players:GetPlayers()) do
+			local character = player.Character
+			local until_ = character and character:GetAttribute("Sliding")
+			if character and type(until_) == "number" and now() > until_ + 0.5 then
+				L.slidePose(character, false)
+			end
+		end
+	end
+end)
+
 local function onCharacterAdded(player, character)
 	local plot = playerPlot[player]
 	if not plot then
 		return
 	end
+	-- a fresh body always starts standing: no leftover slide or gun pose
+	character:SetAttribute("Sliding", nil)
+	character:SetAttribute("HoldingGun", nil)
 	local root = character:WaitForChild("HumanoidRootPart", 10)
 	if root then
 		task.wait()

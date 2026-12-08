@@ -216,6 +216,50 @@ def arc(S, cy, w, h, z0, a0, a1, n=10, part="Trim", size=(0.5, 0.9, 0.3), corner
         z = math.copysign(abs(s_) ** (2 / e), s_) * h * inset
         S[part].box(size, (x, cy, z0 + z), rot=[('Y', -math.degrees(a))], bevel=0.05)
 
+def shell_plate(p, y0, y1, wfn, hfn, zfn, a0, a1, thick=0.5, out=0.0, n=14, m=5, corner=0.6, taper=0.0):
+    """A curved armour plate: an arc of the hull section (a0..a1) swept from y0 to y1,
+    given real thickness and lifted `out` above the surface. Reads as overlapping scales."""
+    e = 2.0 / max(corner, 0.02)
+    def surf(y, a, extra):
+        c, s_ = math.cos(a), math.sin(a)
+        x = math.copysign(abs(c) ** (2 / e), c) * (wfn(y) + extra)
+        z = math.copysign(abs(s_) ** (2 / e), s_) * (hfn(y) + extra)
+        return (x, y, zfn(y) + z)
+    outer, inner = [], []
+    for j in range(m):
+        ty = j / (m - 1)
+        y = y0 + (y1 - y0) * ty
+        shrink = taper * ty
+        aa0 = a0 + (a1 - a0) * 0.5 * shrink
+        aa1 = a1 - (a1 - a0) * 0.5 * shrink
+        outer.append([surf(y, aa0 + (aa1 - aa0) * i / (n - 1), out + thick) for i in range(n)])
+        inner.append([surf(y, aa0 + (aa1 - aa0) * i / (n - 1), out) for i in range(n)])
+    bm = p.bm
+    vo = [[bm.verts.new(q) for q in r] for r in outer]
+    vi = [[bm.verts.new(q) for q in r] for r in inner]
+    def quad(a, b, c, d):
+        try: bm.faces.new((a, b, c, d))
+        except ValueError: pass
+    for j in range(m - 1):
+        for i in range(n - 1):
+            quad(vo[j][i], vo[j][i + 1], vo[j + 1][i + 1], vo[j + 1][i])
+            quad(vi[j][i + 1], vi[j][i], vi[j + 1][i], vi[j + 1][i + 1])
+        quad(vo[j][0], vi[j][0], vi[j + 1][0], vo[j + 1][0])
+        quad(vi[j][n - 1], vo[j][n - 1], vo[j + 1][n - 1], vi[j + 1][n - 1])
+    for i in range(n - 1):
+        quad(vi[0][i], vi[0][i + 1], vo[0][i + 1], vo[0][i])
+        quad(vo[m - 1][i], vo[m - 1][i + 1], vi[m - 1][i + 1], vi[m - 1][i])
+
+def plate_edge(S, y, wfn, hfn, zfn, a0, a1, out, n=14, corner=0.6, part="Trim", size=(0.42, 0.9, 0.42)):
+    """a crisp rim following the lip of a plate"""
+    e = 2.0 / max(corner, 0.02)
+    for i in range(n):
+        a = a0 + (a1 - a0) * i / (n - 1)
+        c, s_ = math.cos(a), math.sin(a)
+        x = math.copysign(abs(c) ** (2 / e), c) * (wfn(y) + out)
+        z = math.copysign(abs(s_) ** (2 / e), s_) * (hfn(y) + out)
+        S[part].box(size, (x, y, zfn(y) + z), rot=[('Y', -math.degrees(a))], bevel=0.04)
+
 def finish(objs, width=0.05, segments=2, angle=38):
     for o in objs:
         bpy.context.view_layer.objects.active = o
