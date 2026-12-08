@@ -4842,33 +4842,124 @@ local function snapshotBuildings(player)
 	data.Buildings = buildings
 end
 
--- leaving = true releases the server lock so the next server can load straight away
-local function saveData(player, leaving)
+-- Per-player save bookkeeping (on L: 200-local limit).
+-- [player] = { Busy = a write is running, Again = save once more when it ends,
+--              Leaving = the leave save has started, LeftSaved = it succeeded }
+L.saveState = setmetatable({}, { __mode = "k" })
+
+-- Writes the player's whole save table (every field, FactionId included) with UpdateAsync.
+-- Returns true only when the data was really written.
+-- leaving = true releases the server lock so the next server can load straight away.
+-- deadline (os.clock time) = how long a leaving save may keep retrying; the default is
+-- 30 seconds, BindToClose passes its own. Ordinary saves never wait on a lock: the next
+-- autosave tries again.
+-- Only one write per player runs at a time on this server, so two saves can never race
+-- (e.g. an autosave putting the server lock back after the leave save released it).
+local function saveData(player, leaving, deadline)
 	local data = playerData[player]
 	if not data or not store or noSave[player] then
-		return
+		return false, "saving is off"
 	end
-	snapshotBuildings(player)
-	data.LastOnline = os.time()
-	data.Session = (not leaving) and { Job = game.JobId, Time = os.time() } or nil
-	for attempt = 1, 3 do
-		local ok, err = pcall(function()
-			store:UpdateAsync(keyFor(player), function(old)
-				-- never let a stale server overwrite a save another server owns
-				local session = type(old) == "table" and old.Session
-				if type(session) == "table" and session.Job ~= game.JobId
-					and os.time() - (tonumber(session.Time) or 0) < Config.SessionLockSeconds then
-					return nil
-				end
-				return data
-			end, { player.UserId })
-		end)
-		if ok then
-			return
+	local st = L.saveState[player]
+	if not st then
+		st = {}
+		L.saveState[player] = st
+	end
+	if st.LeftSaved then
+		return true -- already written on the way out
+	end
+	if st.Leaving and not leaving then
+		return false, "leaving" -- never re-lock a save once the player is leaving
+	end
+	if leaving then
+		st.Leaving = true
+	end
+	local giveUpAt = deadline or (os.clock() + 30)
+	if st.Busy then
+		if not leaving then
+			st.Again = true -- the save that's running writes once more (with the newest data)
+			return false, "queued"
 		end
-		warn(string.format("[NukeACountry] Save attempt %d failed for %s: %s", attempt, player.Name, tostring(err)))
-		task.wait(1)
+		while st.Busy and os.clock() < giveUpAt do
+			task.wait(0.1)
+		end
+		if st.LeftSaved then
+			return true
+		end
+		if st.Busy then
+			warn(string.format("[NukeACountry] SAVE FAILED for %s: an earlier save was still running at the deadline.", player.Name))
+			return false, "busy"
+		end
 	end
+
+	-- One UpdateAsync, retried. Retrying is safe: every write sends the whole, current table
+	-- (nothing is incremented), so writing it twice gives the same result as once.
+	local function write()
+		local attempt = 0
+		while true do
+			attempt += 1
+			snapshotBuildings(player)
+			data.LastOnline = os.time()
+			data.Session = (not leaving) and { Job = game.JobId, Time = os.time() } or nil
+			local outcome, lockAge = nil, 0 -- "written" or "locked", from the latest transform call
+			local ok, err = pcall(function()
+				store:UpdateAsync(keyFor(player), function(old)
+					-- never let a stale server overwrite a save another server owns
+					local session = type(old) == "table" and old.Session
+					if type(session) == "table" and session.Job ~= game.JobId
+						and os.time() - (tonumber(session.Time) or 0) < Config.SessionLockSeconds then
+						outcome, lockAge = "locked", os.time() - (tonumber(session.Time) or 0)
+						return nil -- cancels the write: NOT a successful save
+					end
+					outcome = "written"
+					return data
+				end, { player.UserId })
+			end)
+			if ok and outcome == "written" then
+				if attempt > 1 then
+					print(string.format("[NukeACountry] Saved %s on attempt %d.", player.Name, attempt))
+				end
+				return true
+			end
+			local waitFor
+			if ok then
+				-- another server holds the lock (and may have newer data): don't overwrite it
+				if not leaving then
+					warn(string.format("[NukeACountry] Save skipped for %s: another server holds the save lock (%ds old). Will retry at the next autosave.", player.Name, lockAge))
+					return false, "locked"
+				end
+				waitFor = math.clamp(Config.SessionLockSeconds - lockAge + 1, 2, 10)
+				warn(string.format("[NukeACountry] Leave save for %s blocked by another server's lock (%ds old). Retrying in %ds.", player.Name, lockAge, waitFor))
+			else
+				if attempt >= (leaving and 5 or 3) then
+					warn(string.format("[NukeACountry] SAVE FAILED for %s after %d attempts: %s. Progress since the last good save may be lost.", player.Name, attempt, tostring(err)))
+					return false, "error"
+				end
+				waitFor = 2 ^ (attempt - 1) -- 1, 2, 4, 8 seconds
+				warn(string.format("[NukeACountry] Save attempt %d failed for %s: %s. Retrying in %ds.", attempt, player.Name, tostring(err), waitFor))
+			end
+			if leaving then
+				if os.clock() >= giveUpAt then
+					warn(string.format("[NukeACountry] SAVE FAILED for %s: out of time before the save could be written. Progress since the last good save may be lost.", player.Name))
+					return false, "timeout"
+				end
+				waitFor = math.min(waitFor, math.max(0.1, giveUpAt - os.clock())) -- one last try at the deadline
+			end
+			task.wait(waitFor)
+		end
+	end
+
+	st.Busy = true
+	local ok, reason
+	repeat
+		st.Again = false
+		ok, reason = write()
+	until not ok or not st.Again or st.Leaving
+	st.Busy = false
+	if ok and leaving then
+		st.LeftSaved = true
+	end
+	return ok, reason
 end
 
 local function applyOfflineEarnings(data)
@@ -5624,14 +5715,16 @@ end)
 
 game:BindToClose(function()
 	local running = 0
+	local started = os.clock()
 	for player in pairs(playerData) do
 		running += 1
 		task.spawn(function()
-			saveData(player, true)
+			-- also waits for a save PlayerRemoving already started, then skips if that one
+			-- succeeded; stops retrying in time for Roblox's 30-second shutdown limit
+			saveData(player, true, started + 24)
 			running -= 1
 		end)
 	end
-	local started = os.clock()
 	while running > 0 and os.clock() - started < 25 do
 		task.wait(0.1)
 	end
@@ -7071,14 +7164,9 @@ task.spawn(function()
 	end
 end)
 
-task.spawn(function()
-	while true do
-		task.wait(Config.AutosaveInterval)
-		for player in pairs(playerData) do
-			task.spawn(saveData, player)
-		end
-	end
-end)
+-- (A second autosave loop on Config.AutosaveInterval used to run here. It saved the same
+-- players on the same 60 s timer without the player.Parent check, doubling DataStore
+-- writes and racing the leave save. The loop above is the only autosave now.)
 
 -- Studio-only test hook: ServerStorage.DevHook:Invoke(userId, "Cash", amount) etc.
 if RunService:IsStudio() then
