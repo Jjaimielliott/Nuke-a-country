@@ -54,8 +54,8 @@ _Last updated: 2026-12-08._
 | Branch | State |
 |---|---|
 | `main` (pushed) | Faction system, save reliability fix, FactionUI fix, **country names** (`eee5e7e`) |
-| `faction-gameplay` (local) | `1bcb963`: all 8 faction bonuses mapped to real systems and switched on. Tested in Studio. |
-| `faction-weapons` (local, from `faction-gameplay`) | **Uncommitted work in progress**: faction weapons and the aiming overhaul (below) |
+| `faction-gameplay` (pushed) | `1bcb963`: all 8 faction bonuses mapped to real systems and switched on. Tested in Studio. |
+| `faction-weapons` (pushed, from `faction-gameplay`) | **Work in progress, the branch to work on.** `49d0fd8` faction weapons, `2549a58` aiming overhaul (below). Not merged; Studio tests still pending |
 
 Merge order when the owner approves: `faction-gameplay` → `main`, then `faction-weapons` → `main`.
 
@@ -77,7 +77,7 @@ Merge order when the owner approves: `faction-gameplay` → `main`, then `factio
   - Shown on the island sign, leaderboards and raid notifications.
   - Tests: `tools/CountryNameTests.lua` (server) and `tools/CountryNameRemoteTests.lua` (client).
 
-## 5. In progress on `faction-weapons` (uncommitted)
+## 5. In progress on `faction-weapons`
 
 ### 5a. Faction weapons: one per faction, buyable only by members
 Defined in `Config.Weapons` with `Faction = "<id>"` and `ModelFrom = "<existing gun>"`, recoloured:
@@ -96,9 +96,9 @@ Defined in `Config.Weapons` with `Faction = "<id>"` and `ModelFrom = "<existing 
   - Run `tools/FactionWeaponRemoteTests.lua` in the Client command bar.
   - Manual test as Axiom: buy the Helios Particle Lance, equip, fire, reload, upgrade, rejoin to check
     it's still owned, and check the other three are locked.
-  - Then commit.
+  - If anything fails, fix it on `faction-weapons`.
 
-### 5b. Aiming overhaul (Halo-style); commit **separately** from 5a
+### 5b. Aiming overhaul (Halo-style); its own commit, separate from 5a
 - Arms up and the gun shown whenever armed (Q), at home as well as in raids. The tracer starts at the muzzle.
 - Third person:
   - Mouse locked to the centre, body faces the camera direction, arm pitch follows where you look
