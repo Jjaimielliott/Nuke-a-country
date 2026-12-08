@@ -230,7 +230,7 @@ Config.WeaponOrder = {
 	-- Heavy
 	"Gravemaker", "Hailbringer", "Redline", "Executioner",
 	-- Melee
-	"CombatKnife", "PhotonBlade", "PlasmaEdge",
+	"CombatKnife", "PhotonBlade", "PlasmaEdge", "Trident",
 }
 
 local function rgb(r, g, b)
@@ -319,6 +319,11 @@ Config.Weapons = {
 		Name = "Plasma Edge", Slot = "Melee", Class = "Energy Sword", Desc = "Twin plasma prongs. Huge lunge.",
 		Damage = 120, Pellets = 1, Spread = 0, FireRate = 0.6, Range = 16, Melee = true, Lunge = 70, Cash = 600000,
 		Body = rgb(70, 60, 110), Trim = rgb(150, 140, 190), Dark = rgb(30, 26, 45), Glow = rgb(90, 140, 255), Tracer = rgb(140, 170, 255),
+	},
+	Trident = {
+		Name = "Trident", Slot = "Melee", Class = "Tri-Blade", Desc = "Three hard-light blades. The longest lunge in the game.",
+		Damage = 155, Pellets = 1, Spread = 0, FireRate = 0.55, Range = 19, Melee = true, Lunge = 85, Cash = 1200000,
+		Body = rgb(52, 62, 72), Trim = rgb(190, 202, 212), Dark = rgb(22, 26, 32), Glow = rgb(70, 255, 205), Tracer = rgb(140, 255, 225),
 	},
 }
 Config.WeaponMaxLevel = 20
