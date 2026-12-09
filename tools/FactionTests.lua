@@ -32,6 +32,21 @@ for _, id in ipairs(Factions.Order) do
 	end
 end
 
+-- 1b. Zha'Kari -> Kethar migration and the NPC enemy faction
+local function inOrder(id)
+	return table.find(Factions.Order, id) ~= nil
+end
+check("Kethar is selectable", Factions.IsValid("Kethar") and inOrder("Kethar"))
+check("Zha'Kari is not selectable", not Factions.IsValid("ZhaKari") and not inOrder("ZhaKari"))
+check("old Zha'Kari save migrates to Kethar", Factions.Normalize("ZhaKari") == "Kethar")
+check("other saved factions unchanged", Factions.Normalize("Terran") == "Terran" and Factions.Normalize("") == Factions.None)
+check("Zha'Kari is a hostile NPC faction", Factions.Enemies.ZhaKari and Factions.Enemies.ZhaKari.Hostile == true and #Factions.Enemies.ZhaKari.Units == 6)
+do
+	local old = { FactionId = "ZhaKari", FactionJoinedAt = 1700000000, FactionSwitches = 0 }
+	FactionService.SanitizeData(old)
+	check("load-time sanitise migrates and keeps join date", old.FactionId == "Kethar" and old.FactionJoinedAt == 1700000000)
+end
+
 -- 2. Validation
 check("valid id accepted", Factions.IsValid("Veydran"))
 check("unknown id rejected", not Factions.IsValid("Bogus"))
@@ -122,26 +137,26 @@ local function near(a, b)
 	return math.abs(a - b) <= math.max(1, math.abs(b) * 1e-9)
 end
 local reactor = Config.ReactorBase(37) * Config.RebirthMultiplier(none)
-local v, t, z, a = as("Veydran"), as("Terran"), as("ZhaKari"), as("Axiom")
+local v, t, z, a = as("Veydran"), as("Terran"), as("Kethar"), as("Axiom")
 
 -- Veydran: +10% Reactor, +10% weapon damage
 check("Veydran Reactor x1.10", near(Config.ReactorPerSecond(v), reactor * 1.1))
-check("Veydran weapon damage x1.10", near(Config.WeaponDamage("Longwatch", 5, v), Config.WeaponDamage("Longwatch", 5) * 1.1))
-check("Veydran pays normal prices", Config.WeaponPrice("Longwatch", v) == 40000 and Config.SkillCost("Salvo", 3, v) == Config.SkillCost("Salvo", 3))
+check("Veydran weapon damage x1.10", near(Config.WeaponDamage("TerranLongshot", 5, v), Config.WeaponDamage("TerranLongshot", 5) * 1.1))
+check("Veydran pays normal prices", Config.WeaponPrice("TerranLongshot", v) == 40000 and Config.SkillCost("Salvo", 3, v) == Config.SkillCost("Salvo", 3))
 
 -- Terran: -10% weapons/armour, +10% every skill
-check("Terran weapon price x0.90", Config.WeaponPrice("Longwatch", t) == math.floor(40000 * 0.9))
+check("Terran weapon price x0.90", Config.WeaponPrice("TerranLongshot", t) == math.floor(40000 * 0.9))
 check("Terran armour price x0.90", Config.ArmorPrice("Iron", t) == math.floor(200e6 * 0.9))
-check("Terran weapon upgrade x0.90", near(Config.WeaponUpgradeCost("Longwatch", 4, t), Config.WeaponUpgradeCost("Longwatch", 4) * 0.9))
+check("Terran weapon upgrade x0.90", near(Config.WeaponUpgradeCost("TerranLongshot", 4, t), Config.WeaponUpgradeCost("TerranLongshot", 4) * 0.9))
 check("Terran root skill x1.10", near(Config.SkillCost("Yield", 3, t), Config.SkillCost("Yield", 3) * 1.1))
 check("Terran advanced skill x1.10", near(Config.SkillCost("Salvo", 3, t), Config.SkillCost("Salvo", 3) * 1.1))
-check("Terran Reactor and damage normal", Config.ReactorPerSecond(t) == reactor and Config.WeaponDamage("Longwatch", 5, t) == Config.WeaponDamage("Longwatch", 5))
+check("Terran Reactor and damage normal", Config.ReactorPerSecond(t) == reactor and Config.WeaponDamage("TerranLongshot", 5, t) == Config.WeaponDamage("TerranLongshot", 5))
 
--- Zha'Kari: defenders +10% damage, repairs 10% faster, advanced skills +10%
-check("Zha'Kari defender damage x1.10", near(Config.DefenderDamageMultiplier(z), 1.1))
-check("Zha'Kari repair time / 1.10", near(Config.RepairTimeFor(z), Config.RepairTime / 1.1))
-check("Zha'Kari root skill unchanged", Config.SkillCost("Yield", 3, z) == Config.SkillCost("Yield", 3))
-check("Zha'Kari advanced skill x1.10", near(Config.SkillCost("Salvo", 3, z), Config.SkillCost("Salvo", 3) * 1.1))
+-- Kethar (inherited Zha'Kari's bonuses): defenders +10% damage, repairs 10% faster, advanced skills +10%
+check("Kethar defender damage x1.10", near(Config.DefenderDamageMultiplier(z), 1.1))
+check("Kethar repair time / 1.10", near(Config.RepairTimeFor(z), Config.RepairTime / 1.1))
+check("Kethar root skill unchanged", Config.SkillCost("Yield", 3, z) == Config.SkillCost("Yield", 3))
+check("Kethar advanced skill x1.10", near(Config.SkillCost("Salvo", 3, z), Config.SkillCost("Salvo", 3) * 1.1))
 check("other factions: defenders normal", Config.DefenderDamageMultiplier(v) == 1 and Config.RepairTimeFor(a) == Config.RepairTime)
 
 -- Axiom: Air Wing and Auto-Launcher recharge faster, building pads +10%

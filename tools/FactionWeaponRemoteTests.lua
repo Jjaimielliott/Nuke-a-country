@@ -32,7 +32,9 @@ print("Your faction: " .. (mine ~= "" and mine or "(none)"))
 
 for _, fid in ipairs(Factions.Order) do
 	local id = Factions.List[fid].SignatureWeapon.Id
-	if fid ~= mine then
+	if Factions.List[fid].SignatureWeapon.Status ~= "Live" then
+		print("(skipping " .. id .. ": not in the game yet)")
+	elseif fid ~= mine then
 		for _, action in ipairs({ "Buy", "Upgrade", "Equip" }) do
 			local ok, msg = remote:InvokeServer(action, id)
 			check(action .. " another faction's " .. id .. " refused", ok == false and type(msg) == "string" and msg:find("Only the", 1, true) ~= nil, msg)
@@ -45,7 +47,7 @@ local ok, msg = remote:InvokeServer("Buy", "NotAWeapon")
 check("unknown weapon refused", ok == false, msg)
 ok, msg = remote:InvokeServer("Buy", { "AegisRailgun" })
 check("table instead of id refused", ok == false, msg)
-ok, msg = remote:InvokeServer("Steal", "Ranger")
+ok, msg = remote:InvokeServer("Steal", "TerranBreach")
 check("unknown action refused", ok == false, msg)
 
 print(string.format("Faction weapon remote tests: %d passed, %d failed", passed, failed))

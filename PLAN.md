@@ -62,7 +62,17 @@ Merge order when the owner approves: `faction-gameplay` → `main`, then `factio
 ## 4. Finished features (for reference)
 
 - **Factions** (`src/shared/Factions.lua`, `src/server/FactionService.lua`, `src/client/FactionUI.client.lua`):
-  - 4 factions: Terran, Zha'Kari, Axiom, Veydran. The player picks one, saved as `FactionId`.
+  - 4 playable factions: Veydran, Terran, Kethar, Axiom. The player picks one, saved as `FactionId`.
+  - **Kethar Dominion replaced Zha'Kari (2026-12-09, branch `kethar-dominion`, not merged).**
+    - `Factions.Renames = { ZhaKari = "Kethar" }` migrates old saves on load, through `Normalize`
+      in `FactionService.SanitizeData`. It keeps `FactionJoinedAt`. Never delete a rename entry.
+    - Kethar keeps Zha'Kari's exact bonuses, reworded.
+    - Publish note: shut down old servers when releasing this, because old code would read "Kethar"
+      as no faction.
+  - **Zha'Kari Swarm is now the hostile NPC faction** (`Factions.Enemies.ZhaKari`, not selectable).
+    - It has 6 planned unit classes and is data only so far.
+    - Proposed invasions reuse the airship event, raid defenders, gun hit code and payout-by-share
+      rewards. Not built yet; needs approval.
   - 8 stats, all active:
     - ConventionalManufacturing → weapon damage.
     - ResearchTime → skill cost.

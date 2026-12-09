@@ -6,7 +6,13 @@
 local Factions = {}
 
 Factions.None = "" -- saved FactionId for a player who hasn't picked yet (no bonuses)
-Factions.Order = { "Veydran", "Terran", "ZhaKari", "Axiom" }
+Factions.Order = { "Veydran", "Terran", "Kethar", "Axiom" }
+
+-- Old saved faction ids -> their replacement. Applied by Normalize, which every save goes
+-- through on load (FactionService.SanitizeData), so the migration is automatic and keeps
+-- FactionJoinedAt. Never remove an entry: an old id that isn't listed here would be read as
+-- "no faction" and wiped. (2026-12-09: Zha'Kari became the NPC enemy; its players -> Kethar.)
+Factions.Renames = { ZhaKari = "Kethar" }
 
 ---------------------------------------------------------------------------
 -- Bonus stats. Each faction bonus names one of these.
@@ -58,17 +64,18 @@ Factions.List = {
 		},
 		SignatureWeapon = { Id = "AegisRailgun", Name = "Aegis Railgun", Status = "Planned" }, -- old signature gun removed 2026-12-09; a new one is coming
 	},
-	ZhaKari = {
-		Id = "ZhaKari",
-		Name = "Zha'Kari Swarm",
-		Tagline = "Aggressive alien swarm",
-		Desc = "Biomechanical hives of black chitin and dark crimson, growing corrosive bio-weapons.",
-		Colors = { Primary = rgb(28, 20, 24), Secondary = rgb(130, 20, 34), Glow = rgb(225, 45, 60) },
+	Kethar = {
+		Id = "Kethar",
+		Name = "Kethar Dominion",
+		Tagline = "Brutal biomechanical warhost",
+		Desc = "Black and gunmetal biomechanical war machines, red plasma, crimson crystal rounds and jagged spiked weapons.",
+		Colors = { Primary = rgb(52, 54, 60), Secondary = rgb(150, 24, 40), Glow = rgb(255, 52, 52) },
+		-- same stats and values Zha'Kari had, so migrated players' gameplay doesn't change
 		Bonuses = {
-			{ Stat = "BiologicalProduction", Value = 0.10, Good = true, Text = "+10% biological production", Effect = "Soldiers and turrets hit 10% harder, repairs 10% faster" },
+			{ Stat = "BiologicalProduction", Value = 0.10, Good = true, Text = "+10% war-forge output", Effect = "Soldiers and turrets hit 10% harder, repairs 10% faster" },
 			{ Stat = "AdvancedResearchCost", Value = 0.10, Good = false, Text = "Advanced research costs 10% more", Effect = "Advanced Skill Tree nodes cost 10% more" },
 		},
-		SignatureWeapon = { Id = "BioCorrosiveCannon", Name = "Bio-Corrosive Cannon", Status = "Planned" }, -- old signature gun removed 2026-12-09; a new one is coming
+		SignatureWeapon = { Id = "RavagerShardCannon", Name = "Ravager Shard Cannon", Status = "Planned" },
 	},
 	Axiom = {
 		Id = "Axiom",
@@ -81,6 +88,30 @@ Factions.List = {
 			{ Stat = "BuildingCost", Value = 0.10, Good = false, Text = "Buildings cost 10% more", Effect = "Building upgrades cost 10% more" },
 		},
 		SignatureWeapon = { Id = "HeliosParticleLance", Name = "Helios Particle Lance", Status = "Planned" }, -- old signature gun removed 2026-12-09; a new one is coming
+	},
+}
+
+---------------------------------------------------------------------------
+-- NPC enemy factions: hostile to every player, never selectable (not in Order or List,
+-- so IsValid / Select reject them). Data only for now; the invasion system will read it.
+---------------------------------------------------------------------------
+Factions.Enemies = {
+	ZhaKari = {
+		Id = "ZhaKari",
+		Name = "Zha'Kari Swarm",
+		Tagline = "Hostile alien swarm",
+		Desc = "Organic biomechanical creatures in dark chitin, with bone spikes, green venom and corrosive energy. They regenerate and attack in swarms.",
+		Colors = { Primary = rgb(30, 28, 24), Secondary = rgb(70, 92, 40), Glow = rgb(130, 255, 70) },
+		Hostile = true,
+		-- planned enemy classes (stats come with the invasion system)
+		Units = {
+			{ Id = "Grunt", Name = "Zha'Kari Grunt", Role = "Basic infantry" },
+			{ Id = "Stalker", Name = "Zha'Kari Stalker", Role = "Fast melee attacker" },
+			{ Id = "Spitter", Name = "Zha'Kari Spitter", Role = "Ranged corrosive attacker" },
+			{ Id = "Brute", Name = "Zha'Kari Brute", Role = "Heavily armoured unit" },
+			{ Id = "Broodkeeper", Name = "Zha'Kari Broodkeeper", Role = "Support: heals and regenerates the swarm" },
+			{ Id = "HiveBeast", Name = "Zha'Kari Hive Beast", Role = "Boss" },
+		},
 	},
 }
 
@@ -102,8 +133,11 @@ function Factions.Get(id)
 	return Factions.IsValid(id) and Factions.List[id] or nil
 end
 
--- A saved value that isn't a real faction becomes "unassigned"
+-- A saved value that isn't a real faction becomes "unassigned" (renamed factions are migrated first)
 function Factions.Normalize(id)
+	if type(id) == "string" and Factions.Renames[id] then
+		id = Factions.Renames[id]
+	end
 	return Factions.IsValid(id) and id or Factions.None
 end
 
