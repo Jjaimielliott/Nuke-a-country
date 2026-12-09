@@ -88,7 +88,10 @@ function FactionService.Select(player, id)
 		if data.FactionId == id then
 			return false, "You're already in the " .. Factions.List[id].Name .. "."
 		end
-		return false, "You've already chosen a faction. Switching factions isn't available yet."
+		-- Studio only, for testing faction content: real switching (cooldown / cost) isn't designed yet
+		if not Factions.CanTestSwitch(player) then
+			return false, "You've already chosen a faction. Switching factions isn't available yet."
+		end
 	end
 	local unsaved = deps.CanSave ~= nil and not deps.CanSave(player)
 	if unsaved and not deps.AllowUnsaved then

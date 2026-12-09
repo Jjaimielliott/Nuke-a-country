@@ -44,7 +44,7 @@ Factions.List = {
 			{ Stat = "EnergyProduction", Value = 0.10, Good = true, Text = "+10% energy production", Effect = "Reactor makes 10% more cash" },
 			{ Stat = "ConventionalManufacturing", Value = 0.10, Good = true, Text = "+10% conventional manufacturing", Effect = "Your weapons deal 10% more damage" },
 		},
-		SignatureWeapon = { Id = "VortexPlasmaCannon", Name = "Vortex Plasma Cannon", Status = "Live" },
+		SignatureWeapon = { Id = "VortexPlasmaCannon", Name = "Vortex Plasma Cannon", Status = "Planned" }, -- old signature gun removed 2026-12-09; a new one is coming
 	},
 	Terran = {
 		Id = "Terran",
@@ -56,7 +56,7 @@ Factions.List = {
 			{ Stat = "MilitaryManufacturingCost", Value = -0.10, Good = true, Text = "10% cheaper military manufacturing", Effect = "Weapons and armour cost 10% less" },
 			{ Stat = "ResearchTime", Value = 0.10, Good = false, Text = "Research takes 10% longer", Effect = "Skill Tree upgrades cost 10% more" },
 		},
-		SignatureWeapon = { Id = "AegisRailgun", Name = "Aegis Railgun", Status = "Live" },
+		SignatureWeapon = { Id = "AegisRailgun", Name = "Aegis Railgun", Status = "Planned" }, -- old signature gun removed 2026-12-09; a new one is coming
 	},
 	ZhaKari = {
 		Id = "ZhaKari",
@@ -68,7 +68,7 @@ Factions.List = {
 			{ Stat = "BiologicalProduction", Value = 0.10, Good = true, Text = "+10% biological production", Effect = "Soldiers and turrets hit 10% harder, repairs 10% faster" },
 			{ Stat = "AdvancedResearchCost", Value = 0.10, Good = false, Text = "Advanced research costs 10% more", Effect = "Advanced Skill Tree nodes cost 10% more" },
 		},
-		SignatureWeapon = { Id = "BioCorrosiveCannon", Name = "Bio-Corrosive Cannon", Status = "Live" },
+		SignatureWeapon = { Id = "BioCorrosiveCannon", Name = "Bio-Corrosive Cannon", Status = "Planned" }, -- old signature gun removed 2026-12-09; a new one is coming
 	},
 	Axiom = {
 		Id = "Axiom",
@@ -80,7 +80,7 @@ Factions.List = {
 			{ Stat = "AutomatedProduction", Value = 0.10, Good = true, Text = "+10% automated production", Effect = "Air Wing and Auto-Launcher recharge 10% faster" },
 			{ Stat = "BuildingCost", Value = 0.10, Good = false, Text = "Buildings cost 10% more", Effect = "Building upgrades cost 10% more" },
 		},
-		SignatureWeapon = { Id = "HeliosParticleLance", Name = "Helios Particle Lance", Status = "Live" },
+		SignatureWeapon = { Id = "HeliosParticleLance", Name = "Helios Particle Lance", Status = "Planned" }, -- old signature gun removed 2026-12-09; a new one is coming
 	},
 }
 
@@ -123,6 +123,20 @@ function Factions.Modifier(factionId, stat)
 		end
 	end
 	return math.max(m, 0)
+end
+
+-- Testing faction content: may this player switch faction? Only in Studio or for the game's owner
+-- (works in Team Test, whose server isn't "Studio"). Real switching (cooldown / cost) isn't designed yet.
+-- Can yield (group rank lookup), so call it from a thread that may wait.
+function Factions.CanTestSwitch(player)
+	if game:GetService("RunService"):IsStudio() then
+		return true
+	end
+	if game.CreatorType == Enum.CreatorType.User then
+		return player.UserId == game.CreatorId
+	end
+	local ok, rank = pcall(player.GetRankInGroup, player, game.CreatorId)
+	return ok and rank == 255
 end
 
 return Factions

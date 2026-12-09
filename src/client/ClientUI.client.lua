@@ -214,14 +214,16 @@ local function addPreview(row, title, desc, names, looks, rightOffset)
 		local template = folder:FindFirstChild(name, true)
 		if template and template:IsA("BasePart") then
 			local part = template:Clone()
+			local suffix = string.match(name, "_([%a]+)%d*$")
+			-- looks.KeepTextures: show the baked SurfaceAppearance instead of repainting (glow stays neon)
+			local textured = looks and looks.KeepTextures and suffix ~= "Glow" and part:FindFirstChildOfClass("SurfaceAppearance") ~= nil
 			for _, child in ipairs(part:GetChildren()) do
-				if child:IsA("SurfaceAppearance") then
+				if child:IsA("SurfaceAppearance") and not textured then
 					child:Destroy()
 				end
 			end
 			part.Anchored = true
-			local suffix = string.match(name, "_([%a]+)%d*$")
-			local look = looks and suffix and looks[suffix]
+			local look = not textured and looks and suffix and looks[suffix]
 			if look then
 				part.Color = look[1]
 				part.Material = look[2] or part.Material
@@ -523,12 +525,12 @@ local weaponRows = {}
 for order, id in ipairs(Config.WeaponOrder) do
 	local weapon = Config.Weapons[id]
 	local weaponRow, title, desc, actionButton, slotButton = makeRow(weaponsList, order, 2)
-	local wp = "Weapon_" .. Config.WeaponModelId(id, ReplicatedStorage:FindFirstChild("Models")) .. "_"
-	addPreview(weaponRow, title, desc, { wp .. "Body", wp .. "Trim", wp .. "Dark", wp .. "Glow" }, {
+	addPreview(weaponRow, title, desc, Config.WeaponMeshNames(id, ReplicatedStorage:FindFirstChild("Models")), {
 		Body = { weapon.Body, Enum.Material.Metal },
 		Trim = { weapon.Trim, Enum.Material.Metal },
 		Dark = { weapon.Dark, Enum.Material.Metal },
 		Glow = { weapon.Glow, Enum.Material.Neon },
+		KeepTextures = weapon.Textured,
 	}, 275)
 	weaponRows[id] = { Title = title, Desc = desc, Action = actionButton, Slot = slotButton }
 	actionButton.Activated:Connect(function()

@@ -8,6 +8,9 @@
       },
       "Factions": {
         "$path": "src/shared/Factions.lua"
+      },
+      "WeaponRigs": {
+        "$path": "src/shared/WeaponRigs.lua"
       }
     },
     "ServerScriptService": {

@@ -1,0 +1,15 @@
+{
+ "game_id": "TerranBreacher",
+ "studs_per_metre": 4.0,
+ "body_centre": [
+  -0.18350000033387914,
+  0.0,
+  0.0
+ ],
+ "parts": [
+  "Body",
+  "Dark",
+  "Trim"
+ ],
+ "reload": null
+}

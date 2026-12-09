@@ -1,0 +1,6 @@
+# Rebuildable output (run.py full / anim): renders, previews, videos, textures, duplicate exports
+renders/
+*.blend1
+export/**/*.png
+export/**/*.glb
+export/**/*.fbx

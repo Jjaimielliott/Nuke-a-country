@@ -444,6 +444,16 @@ local function wreckVisual(building)
 	end
 end
 
+-- Launch Control's Repair (E) and Launch Nuke (F) prompts sit in the same spot, so they
+-- drew on top of each other while it was wrecked. You can't launch from a wrecked console
+-- anyway, so show only Repair until it's fixed.
+function L.syncLaunchPrompt(plot)
+	local building = plot.B and plot.B.Launch
+	if plot.LaunchPrompt and building then
+		plot.LaunchPrompt.Enabled = not building.Wrecked
+	end
+end
+
 local function makeBuilding(plot, id, spot, labelHeight)
 	local folder = make("Folder", { Name = id }, plot.Folder)
 	local anchor = anchorPart(plot.Origin + spot + Vector3.new(0, labelHeight or 16, 0), plot.Folder)
@@ -484,6 +494,7 @@ local function makeBuilding(plot, id, spot, labelHeight)
 			building.Fire = nil
 		end
 		building.RepairPrompt.Enabled = false
+		L.syncLaunchPrompt(plot)
 		updateBuildingLabel(plot, building)
 		fire(R.Notify, plot.Owner, (Config.BuildingNames[id] or id) .. " repaired!")
 	end)
@@ -507,6 +518,7 @@ local function damageBuilding(plot, building, amount)
 		building.RepairPrompt.HoldDuration = Config.RepairTimeFor(playerData[plot.Owner]) -- faction repair bonus
 		building.RepairPrompt.Enabled = true
 		wreckVisual(building)
+		L.syncLaunchPrompt(plot)
 		fire(R.Notify, plot.Owner, "⚠ Your " .. (Config.BuildingNames[building.Id] or building.Id) .. " was WRECKED! Hold E on it to repair.")
 	end
 	updateBuildingLabel(plot, building)
@@ -2102,7 +2114,7 @@ function L.runwayTakeoff(plot)
 	end
 	local o = plot.Origin
 	local from = o + Vector3.new(-96, 2.5, -50)
-	local jet = makeJet(CFrame.lookAt(from, from + Vector3.new(0, 0, 1)), nil)
+	local jet = L.makeJet(CFrame.lookAt(from, from + Vector3.new(0, 0, 1)), nil)
 	local start = os.clock()
 	while jet.Parent do
 		local t = os.clock() - start
@@ -2153,9 +2165,26 @@ end
 ---------------------------------------------------------------------------
 -- The whole plot
 ---------------------------------------------------------------------------
+-- the leaderboards at island spot `index` follow the island: shown while it exists
+L.lbSpots = {}
+L.lbIsland = {}
+function L.showIslandBoards(index, islandFolder)
+	L.lbIsland[index] = islandFolder
+	local spot = L.lbSpots[index]
+	if spot then
+		spot.Folder.Parent = islandFolder and spot.Parent or nil
+	end
+end
+
 local function buildPlot(player, index, data)
 	local o = plotOrigin(index)
 	local folder = make("Folder", { Name = "Plot_" .. player.Name }, plotsFolder)
+	L.showIslandBoards(index, folder)
+	folder.Destroying:Connect(function()
+		if L.lbIsland[index] == folder then
+			L.showIslandBoards(index, nil)
+		end
+	end)
 	local plot = {
 		Index = index,
 		Owner = player,
@@ -2691,7 +2720,7 @@ do
 	end)
 end
 
-local function makeJet(cframe, jetSkin)
+function L.makeJet(cframe, jetSkin)
 	local body = make("Part", {
 		Name = "Jet",
 		Anchored = true,
@@ -2735,7 +2764,7 @@ local function flyJet(target, direction, victimPlot, interceptChance, jetSkin)
 	local duration = 3
 	local intercepted = victimPlot ~= nil and math.random() < (interceptChance or 0)
 	local stopAt = intercepted and (0.25 + math.random() * 0.15) or 1
-	local jet = makeJet(CFrame.lookAt(from, to), jetSkin)
+	local jet = L.makeJet(CFrame.lookAt(from, to), jetSkin)
 
 	task.spawn(function()
 		local startTime = os.clock()
@@ -3682,13 +3711,13 @@ local heldWeapon = {} -- [player] = { Id, Model } the gun others see in your han
 local function equippedWeapon(player)
 	local data = playerData[player]
 	if not data then
-		return "Ranger", 0
+		return "TerranBreach", 0
 	end
 	local id = data.Loadout[activeSlot[player] or 1]
 	-- (faction weapons only fire for their own faction, whatever the loadout says)
 	if not id or id == "" or not data.Weapons[id] or not Config.WeaponAllowed(id, data) then
 		local primary = data.Loadout[1]
-		id = data.Weapons[primary] and Config.WeaponAllowed(primary, data) and primary or "Ranger"
+		id = data.Weapons[primary] and Config.WeaponAllowed(primary, data) and primary or "TerranBreach"
 	end
 	return id, data.Weapons[id] or 0
 end
@@ -3939,13 +3968,21 @@ local function showHeldWeapon(player, id)
 	if not hand or not weapon then
 		return
 	end
-	local prefix = "Weapon_" .. Config.WeaponModelId(id, ReplicatedStorage:FindFirstChild("Models")) .. "_" -- stand-in mesh until its own exists
-	local model = assembleModel({ prefix .. "Body", prefix .. "Trim", prefix .. "Dark", prefix .. "Glow" }, hand.CFrame, nil, "center")
+	-- Body/Trim/Dark/Glow plus any moving parts (mag, bolt...); stand-in mesh until its own exists
+	local model = assembleModel(Config.WeaponMeshNames(id, ReplicatedStorage:FindFirstChild("Models")), hand.CFrame, nil, "center")
 	if not model then
 		return
 	end
 	model.Name = "HeldWeapon"
 	model:ScaleTo(model:GetScale() * (weapon.HoldScale or 1.05))
+	if weapon.Textured then
+		-- baked SurfaceAppearance textures: only the glow parts get painted (as plain neon)
+		for _, part in ipairs(model:GetDescendants()) do
+			if part:IsA("SurfaceAppearance") and string.match(part.Parent.Name, "Glow$") then
+				part:Destroy()
+			end
+		end
+	end
 	paintBySuffix(model, {
 		Body = { weapon.Body, Enum.Material.Metal },
 		Trim = { weapon.Trim, Enum.Material.Metal },
@@ -5146,6 +5183,7 @@ function L.setupPlot(player, plot, data)
 				building.RepairPrompt.HoldDuration = Config.RepairTimeFor(data) -- faction repair bonus
 				building.RepairPrompt.Enabled = true
 				wreckVisual(building)
+				L.syncLaunchPrompt(plot)
 			else
 				building.HP = math.max(1, state.HP)
 			end
@@ -6757,6 +6795,11 @@ do
 	end
 	for index = 1, Config.MaxPlots do
 		local o = plotOrigin(index)
+		-- each island spot's boards live in their own folder, shown only while that
+		-- island exists (islands are built when a player joins and removed when they leave)
+		local spot = make("Folder", { Name = "Island" .. index })
+		L.lbSpots[index] = { Folder = spot, Parent = folder }
+		spot.Parent = L.lbIsland[index] and folder or nil
 		for i, kind in ipairs(LB_KINDS) do
 			local position = o + Vector3.new(100, 17, -42 + (i - 1) * 28)
 			local facing = Vector3.new(-1, 0, 0)
@@ -6768,7 +6811,7 @@ do
 				CFrame = CFrame.lookAt(position, position + facing),
 				Color = Color3.fromRGB(20, 24, 34),
 				Material = Enum.Material.SmoothPlastic,
-			}, folder)
+			}, spot)
 			for _, side in ipairs({ -10, 10 }) do
 				make("Part", {
 					Anchored = true,
@@ -6776,9 +6819,9 @@ do
 					Position = position + Vector3.new(0.8, -15.25, side),
 					Color = Color3.fromRGB(60, 60, 70),
 					Material = Enum.Material.Metal,
-				}, folder)
+				}, spot)
 			end
-			make("Part", { Anchored = true, CanCollide = false, Size = Vector3.new(0.4, 1, 24), Position = position + Vector3.new(-0.6, 14.4, 0), Color = Color3.fromRGB(200, 40, 40), Material = Enum.Material.Neon }, folder)
+			make("Part", { Anchored = true, CanCollide = false, Size = Vector3.new(0.4, 1, 24), Position = position + Vector3.new(-0.6, 14.4, 0), Color = Color3.fromRGB(200, 40, 40), Material = Enum.Material.Neon }, spot)
 			local gui = make("SurfaceGui", {
 				Face = Enum.NormalId.Front,
 				SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud,

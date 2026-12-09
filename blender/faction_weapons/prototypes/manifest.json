@@ -1,0 +1,182 @@
+[
+  {
+    "file": "TD_01_Breach_Rifle.glb",
+    "name": "TD 01 Breach Rifle",
+    "faction": "Terran Directorate",
+    "type": "Assault rifle",
+    "design": "balanced ballistic rifle",
+    "vertices": 222,
+    "faces": 372
+  },
+  {
+    "file": "TD_02_Longshot_Rifle.glb",
+    "name": "TD 02 Longshot Rifle",
+    "faction": "Terran Directorate",
+    "type": "Precision rifle",
+    "design": "long barrel and optic",
+    "vertices": 342,
+    "faces": 596
+  },
+  {
+    "file": "TD_03_Hammer_Shotgun.glb",
+    "name": "TD 03 Hammer Shotgun",
+    "faction": "Terran Directorate",
+    "type": "Shotgun",
+    "design": "wide receiver and twin tube",
+    "vertices": 230,
+    "faces": 384
+  },
+  {
+    "file": "TD_04_Raptor_SMG.glb",
+    "name": "TD 04 Raptor SMG",
+    "faction": "Terran Directorate",
+    "type": "SMG",
+    "design": "compact folding stock",
+    "vertices": 276,
+    "faces": 468
+  },
+  {
+    "file": "TD_05_Vanguard_Pistol.glb",
+    "name": "TD 05 Vanguard Pistol",
+    "faction": "Terran Directorate",
+    "type": "Pistol",
+    "design": "heavy sidearm",
+    "vertices": 198,
+    "faces": 336
+  },
+  {
+    "file": "VA_01_Vortex_Caster.glb",
+    "name": "VA 01 Vortex Caster",
+    "faction": "Veydran Ascendancy",
+    "type": "Plasma rifle",
+    "design": "sleek plasma carbine",
+    "vertices": 294,
+    "faces": 516
+  },
+  {
+    "file": "VA_02_Nebula_Lance.glb",
+    "name": "VA 02 Nebula Lance",
+    "faction": "Veydran Ascendancy",
+    "type": "Plasma marksman rifle",
+    "design": "long energy emitter",
+    "vertices": 414,
+    "faces": 740
+  },
+  {
+    "file": "VA_03_Comet_Repeater.glb",
+    "name": "VA 03 Comet Repeater",
+    "faction": "Veydran Ascendancy",
+    "type": "Plasma repeater",
+    "design": "dual emitter assembly",
+    "vertices": 302,
+    "faces": 528
+  },
+  {
+    "file": "VA_04_Starfall_Pistol.glb",
+    "name": "VA 04 Starfall Pistol",
+    "faction": "Veydran Ascendancy",
+    "type": "Plasma pistol",
+    "design": "compact energy sidearm",
+    "vertices": 348,
+    "faces": 612
+  },
+  {
+    "file": "VA_05_Rift_Cannon.glb",
+    "name": "VA 05 Rift Cannon",
+    "faction": "Veydran Ascendancy",
+    "type": "Heavy plasma cannon",
+    "design": "oversized energy housing",
+    "vertices": 294,
+    "faces": 516
+  },
+  {
+    "file": "ZS_01_Corrosive_Spitter.glb",
+    "name": "ZS 01 Corrosive Spitter",
+    "faction": "Zha'Kari Swarm",
+    "type": "Bio rifle",
+    "design": "ribbed organic launcher",
+    "vertices": 312,
+    "faces": 548
+  },
+  {
+    "file": "ZS_02_Brood_Stinger.glb",
+    "name": "ZS 02 Brood Stinger",
+    "faction": "Zha'Kari Swarm",
+    "type": "Bio carbine",
+    "design": "curved compact bio weapon",
+    "vertices": 380,
+    "faces": 676
+  },
+  {
+    "file": "ZS_03_Acid_Thorn.glb",
+    "name": "ZS 03 Acid Thorn",
+    "faction": "Zha'Kari Swarm",
+    "type": "Bio sniper",
+    "design": "long spined bio launcher",
+    "vertices": 372,
+    "faces": 656
+  },
+  {
+    "file": "ZS_04_Hive_Burst.glb",
+    "name": "ZS 04 Hive Burst",
+    "faction": "Zha'Kari Swarm",
+    "type": "Bio shotgun",
+    "design": "multi-sac cluster launcher",
+    "vertices": 366,
+    "faces": 644
+  },
+  {
+    "file": "ZS_05_Venom_Claw.glb",
+    "name": "ZS 05 Venom Claw",
+    "faction": "Zha'Kari Swarm",
+    "type": "Bio sidearm",
+    "design": "asymmetric organic pistol",
+    "vertices": 312,
+    "faces": 548
+  },
+  {
+    "file": "AC_01_Helios_Particle_Rifle.glb",
+    "name": "AC 01 Helios Particle Rifle",
+    "faction": "Axiom Collective",
+    "type": "Particle rifle",
+    "design": "clean geometric rifle",
+    "vertices": 222,
+    "faces": 372
+  },
+  {
+    "file": "AC_02_Argus_Beam_Lance.glb",
+    "name": "AC 02 Argus Beam Lance",
+    "faction": "Axiom Collective",
+    "type": "Beam rifle",
+    "design": "long precision beam weapon",
+    "vertices": 342,
+    "faces": 596
+  },
+  {
+    "file": "AC_03_Pulse_Array.glb",
+    "name": "AC 03 Pulse Array",
+    "faction": "Axiom Collective",
+    "type": "Pulse carbine",
+    "design": "twin barrel pulse weapon",
+    "vertices": 230,
+    "faces": 384
+  },
+  {
+    "file": "AC_04_Sentinel_Sidearm.glb",
+    "name": "AC 04 Sentinel Sidearm",
+    "faction": "Axiom Collective",
+    "type": "Particle pistol",
+    "design": "minimal geometric sidearm",
+    "vertices": 276,
+    "faces": 468
+  },
+  {
+    "file": "AC_05_Quasar_Heavy.glb",
+    "name": "AC 05 Quasar Heavy",
+    "faction": "Axiom Collective",
+    "type": "Heavy particle cannon",
+    "design": "large angular heavy weapon",
+    "vertices": 222,
+    "faces": 372
+  }
+]

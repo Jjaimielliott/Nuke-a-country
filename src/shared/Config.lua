@@ -231,14 +231,11 @@ end
 Config.WeaponSlots = { "Primary", "Special", "Heavy", "Melee" }
 Config.WeaponSlotKeys = { "1", "2", "3", "4 / V" }
 Config.WeaponOrder = {
-	-- Primary
-	"Ranger", "Thornback", "Vespid", "Halcyon", "HeliosParticleLance",
-	-- Special
-	"Breaker", "Longwatch", "Sunburst", "RoninEdge", "AegisRailgun", "BioCorrosiveCannon",
-	-- Heavy
-	"Gravemaker", "Hailbringer", "Redline", "Executioner", "VortexPlasmaCannon",
-	-- Melee
-	"CombatKnife", "PhotonBlade", "PlasmaEdge", "Trident",
+	-- (2026-12-09: the owner removed every older gun; the Terran arsenal is now the whole armoury)
+	"TerranBreach", "TerranRaptor", "TerranVanguard", -- Primary
+	"TerranHammer", "TerranLongshot", -- Special
+	"TerranBastion", -- Heavy
+	"TerranBreacher", -- Melee
 }
 
 local function rgb(r, g, b)
@@ -249,119 +246,53 @@ end
 -- Melee weapons lunge forward and hit everything in a short cone.
 -- Colours: Body (main shell), Trim (accent), Dark (grips, barrels), Glow (neon), Tracer.
 Config.Weapons = {
-	-- PRIMARY ------------------------------------------------------------
-	Ranger = {
-		Name = "Ranger AR", Slot = "Primary", Class = "Auto Rifle", Desc = "Reliable full-auto rifle.",
+	-- TERRAN ARSENAL ----------------------------------------------------------
+	-- The whole armoury: textured Blender models with animated reloads (blender/faction_weapons).
+	-- Open to every faction since the older guns were removed (2026-12-09). Stats and prices are
+	-- copied 1:1 from the old gun named in ModelFrom; ModelFrom is also the fallback look (those old
+	-- meshes are still in ReplicatedStorage > Models) if Weapon_Terran*_ meshes are missing.
+	-- Textured = keep the baked SurfaceAppearance instead of repainting the parts. Free to rebalance.
+	TerranBreach = {
+		Name = "TD Breach", Slot = "Primary", Class = "Auto Rifle", Desc = "Directorate service rifle.",
+		ModelFrom = "Ranger", Textured = true,
 		Damage = 14, Pellets = 1, Spread = 0.012, FireRate = 0.11, Range = 450, Cash = 0,
-		Body = rgb(232, 234, 238), Trim = rgb(40, 70, 165), Dark = rgb(28, 30, 40), Glow = rgb(230, 50, 50), Tracer = rgb(255, 230, 150),
+		Body = rgb(80, 86, 92), Trim = rgb(196, 118, 38), Dark = rgb(40, 42, 46), Glow = rgb(255, 170, 60), Tracer = rgb(255, 200, 120),
 	},
-	Thornback = {
-		Name = "Thornback", Slot = "Primary", Class = "Hand Cannon", Desc = "Heavy revolver. Huge hits, slow fire.",
-		Damage = 46, Pellets = 1, Spread = 0.004, FireRate = 0.55, Range = 500, Cash = 8000,
-		Body = rgb(140, 145, 150), Trim = rgb(150, 118, 72), Dark = rgb(38, 40, 42), Glow = rgb(120, 230, 180), Tracer = rgb(140, 255, 90),
-	},
-	Vespid = {
-		Name = "Vespid SMG", Slot = "Primary", Class = "SMG", Desc = "Sprays bullets up close.",
+	TerranRaptor = {
+		Name = "TD Raptor", Slot = "Primary", Class = "SMG", Desc = "Armoured SMG, sprays up close.",
+		ModelFrom = "Vespid", Textured = true,
 		Damage = 8, Pellets = 1, Spread = 0.03, FireRate = 0.06, Range = 260, Cash = 15000,
-		Body = rgb(130, 135, 138), Trim = rgb(160, 128, 80), Dark = rgb(36, 38, 40), Glow = rgb(255, 200, 80), Tracer = rgb(255, 180, 60),
+		Body = rgb(80, 86, 92), Trim = rgb(196, 118, 38), Dark = rgb(40, 42, 46), Glow = rgb(255, 170, 60), Tracer = rgb(255, 200, 120),
 	},
-	Halcyon = {
-		Name = "Halcyon Pulse", Slot = "Primary", Class = "Pulse Rifle", Desc = "Fires 3-round bursts.",
-		Damage = 17, Pellets = 1, Burst = 3, Spread = 0.008, FireRate = 0.42, Range = 520, Cash = 30000,
-		Body = rgb(30, 30, 34), Trim = rgb(220, 170, 60), Dark = rgb(50, 50, 55), Glow = rgb(255, 200, 80), Tracer = rgb(120, 200, 255),
+	TerranVanguard = {
+		Name = "TD Vanguard", Slot = "Primary", Class = "Hand Cannon", Desc = "Six-shot hand cannon.",
+		ModelFrom = "Thornback", Textured = true,
+		Damage = 46, Pellets = 1, Spread = 0.004, FireRate = 0.55, Range = 500, Cash = 8000,
+		Body = rgb(80, 86, 92), Trim = rgb(196, 118, 38), Dark = rgb(40, 42, 46), Glow = rgb(255, 170, 60), Tracer = rgb(255, 200, 120),
 	},
-	-- SPECIAL ------------------------------------------------------------
-	Breaker = {
-		Name = "Breaker", Slot = "Special", Class = "Shotgun", Desc = "Pump shotgun. Shreds up close.",
+	TerranHammer = {
+		Name = "TD Hammer", Slot = "Special", Class = "Shotgun", Desc = "Pump shotgun with a side-saddle.",
+		ModelFrom = "Breaker", Textured = true,
 		Damage = 11, Pellets = 8, Spread = 0.06, FireRate = 0.8, Range = 160, Cash = 5000,
-		Body = rgb(145, 148, 150), Trim = rgb(150, 118, 72), Dark = rgb(36, 38, 40), Glow = rgb(255, 80, 60), Tracer = rgb(255, 120, 100),
+		Body = rgb(80, 86, 92), Trim = rgb(196, 118, 38), Dark = rgb(40, 42, 46), Glow = rgb(255, 170, 60), Tracer = rgb(255, 200, 120),
 	},
-	Longwatch = {
-		Name = "Longwatch", Slot = "Special", Class = "Sniper Rifle", Desc = "Long-range sniper. Headshots x2.",
+	TerranLongshot = {
+		Name = "TD Longshot", Slot = "Special", Class = "Sniper Rifle", Desc = "Bolt-action sniper. Headshots x2.",
+		ModelFrom = "Longwatch", Textured = true,
 		Damage = 95, Pellets = 1, Spread = 0, FireRate = 1.3, Range = 1500, Cash = 40000,
-		Body = rgb(135, 140, 145), Trim = rgb(150, 118, 72), Dark = rgb(30, 32, 34), Glow = rgb(150, 230, 255), Tracer = rgb(255, 255, 255),
+		Body = rgb(80, 86, 92), Trim = rgb(196, 118, 38), Dark = rgb(40, 42, 46), Glow = rgb(255, 170, 60), Tracer = rgb(255, 200, 120),
 	},
-	Sunburst = {
-		Name = "Sunburst", Slot = "Special", Class = "Grenade Launcher", Desc = "Single-shot grenade with splash.",
-		Damage = 70, Pellets = 1, Spread = 0, FireRate = 1.1, Range = 600, Splash = 14, Cash = 90000,
-		Body = rgb(140, 142, 138), Trim = rgb(165, 130, 75), Dark = rgb(38, 40, 40), Glow = rgb(255, 200, 80), Tracer = rgb(255, 200, 60),
-	},
-	RoninEdge = {
-		Name = "Ronin Edge", Slot = "Special", Class = "Sword", Desc = "Fast katana. Lunges into enemies.",
-		Damage = 60, Pellets = 1, Spread = 0, FireRate = 0.45, Range = 14, Melee = true, Lunge = 45, Cash = 120000,
-		Body = rgb(205, 208, 212), Trim = rgb(150, 118, 72), Dark = rgb(35, 37, 40), Glow = rgb(150, 230, 255), Tracer = rgb(255, 220, 150),
-	},
-	-- HEAVY --------------------------------------------------------------
-	Gravemaker = {
-		Name = "Gravemaker", Slot = "Heavy", Class = "Machine Gun", Desc = "Belt-fed. Never stops shooting.",
-		Damage = 12, Pellets = 1, Spread = 0.025, FireRate = 0.07, Range = 500, Cash = 150000,
-		Body = rgb(185, 40, 40), Trim = rgb(125, 130, 135), Dark = rgb(28, 28, 30), Glow = rgb(255, 210, 60), Tracer = rgb(255, 200, 90),
-	},
-	Hailbringer = {
-		Name = "Hailbringer", Slot = "Heavy", Class = "Drum Launcher", Desc = "Rapid grenades from a big drum.",
-		Damage = 55, Pellets = 1, Spread = 0.01, FireRate = 0.5, Range = 650, Splash = 16, Cash = 300000,
-		Body = rgb(35, 35, 38), Trim = rgb(215, 170, 55), Dark = rgb(20, 20, 22), Glow = rgb(255, 190, 60), Tracer = rgb(170, 230, 255),
-	},
-	Redline = {
-		Name = "Redline", Slot = "Heavy", Class = "Rocket Launcher", Desc = "Rockets with a huge blast.",
+	TerranBastion = {
+		Name = "TD Bastion", Slot = "Heavy", Class = "Rocket Launcher", Desc = "Heavy rocket launcher, huge blast.",
+		ModelFrom = "Redline", Textured = true,
 		Damage = 160, Pellets = 1, Spread = 0, FireRate = 2.2, Range = 900, Splash = 25, Cash = 500000,
-		Body = rgb(150, 142, 132), Trim = rgb(205, 165, 85), Dark = rgb(45, 42, 40), Glow = rgb(255, 80, 60), Tracer = rgb(255, 120, 40),
+		Body = rgb(80, 86, 92), Trim = rgb(196, 118, 38), Dark = rgb(40, 42, 46), Glow = rgb(255, 170, 60), Tracer = rgb(255, 200, 120),
 	},
-	Executioner = {
-		Name = "Executioner", Slot = "Heavy", Class = "Greatsword", Desc = "Giant energy blade. Massive lunge.",
-		Damage = 150, Pellets = 1, Spread = 0, FireRate = 0.9, Range = 18, Melee = true, Lunge = 60, Cash = 750000,
-		Body = rgb(20, 18, 22), Trim = rgb(90, 20, 25), Dark = rgb(10, 10, 12), Glow = rgb(255, 40, 40), Tracer = rgb(255, 60, 60),
-	},
-	-- MELEE --------------------------------------------------------------
-	CombatKnife = {
-		Name = "Combat Knife", Slot = "Melee", Class = "Knife", Desc = "Quick stab.",
+	TerranBreacher = {
+		Name = "TD Breacher", Slot = "Melee", Class = "Hatchet", Desc = "Breaching hatchet.",
+		ModelFrom = "CombatKnife", Textured = true,
 		Damage = 40, Pellets = 1, Spread = 0, FireRate = 0.5, Range = 10, Melee = true, Lunge = 30, Cash = 0,
-		Body = rgb(150, 155, 160), Trim = rgb(60, 62, 66), Dark = rgb(25, 25, 27), Glow = rgb(200, 200, 200), Tracer = rgb(230, 230, 230),
-	},
-	PhotonBlade = {
-		Name = "Photon Blade", Slot = "Melee", Class = "Beam Saber", Desc = "Humming beam of light. Cuts anything.",
-		Damage = 85, Pellets = 1, Spread = 0, FireRate = 0.4, Range = 14, Melee = true, Lunge = 45, Cash = 250000,
-		Body = rgb(185, 190, 198), Trim = rgb(40, 42, 46), Dark = rgb(25, 25, 28), Glow = rgb(60, 220, 255), Tracer = rgb(120, 235, 255),
-	},
-	PlasmaEdge = {
-		Name = "Plasma Edge", Slot = "Melee", Class = "Energy Sword", Desc = "Twin plasma prongs. Huge lunge.",
-		Damage = 120, Pellets = 1, Spread = 0, FireRate = 0.6, Range = 16, Melee = true, Lunge = 70, Cash = 600000,
-		Body = rgb(70, 60, 110), Trim = rgb(150, 140, 190), Dark = rgb(30, 26, 45), Glow = rgb(90, 140, 255), Tracer = rgb(140, 170, 255),
-	},
-	Trident = {
-		Name = "Trident", Slot = "Melee", Class = "Tri-Blade", Desc = "Three hard-light blades. The longest lunge in the game.",
-		Damage = 155, Pellets = 1, Spread = 0, FireRate = 0.55, Range = 19, Melee = true, Lunge = 85, Cash = 1200000,
-		Body = rgb(52, 62, 72), Trim = rgb(190, 202, 212), Dark = rgb(22, 26, 32), Glow = rgb(70, 255, 205), Tracer = rgb(140, 255, 225),
-	},
-	-- FACTION SIGNATURE WEAPONS ----------------------------------------------
-	-- Faction = only members of that faction (ReplicatedStorage.Factions) can buy, upgrade,
-	-- equip or fire it; the server checks (Config.WeaponAllowed). ModelFrom = temporary look:
-	-- an existing gun's mesh in the faction's colours, used until Weapon_<Id>_* meshes exist
-	-- in ReplicatedStorage > Models (they're picked up automatically, no code change).
-	-- Every number here is free to rebalance.
-	HeliosParticleLance = {
-		Name = "Helios Particle Lance", Slot = "Primary", Class = "Pulse Rifle", Desc = "AXIOM ONLY. Pin-point 2-round particle bursts.",
-		Faction = "Axiom", ModelFrom = "Halcyon",
-		Damage = 22, Pellets = 1, Burst = 2, Spread = 0.004, FireRate = 0.35, Range = 700, Cash = 60000,
-		Body = rgb(232, 236, 242), Trim = rgb(170, 178, 190), Dark = rgb(40, 46, 60), Glow = rgb(70, 150, 255), Tracer = rgb(120, 190, 255),
-	},
-	AegisRailgun = {
-		Name = "Aegis Railgun", Slot = "Special", Class = "Sniper Rifle", Desc = "TERRAN ONLY. Magnetic rail slug: huge range, huge hit.",
-		Faction = "Terran", ModelFrom = "Longwatch",
-		Damage = 130, Pellets = 1, Spread = 0, FireRate = 1.6, Range = 1800, Cash = 120000,
-		Body = rgb(112, 118, 126), Trim = rgb(62, 66, 72), Dark = rgb(30, 32, 36), Glow = rgb(255, 160, 60), Tracer = rgb(255, 200, 120),
-	},
-	BioCorrosiveCannon = {
-		Name = "Bio-Corrosive Cannon", Slot = "Special", Class = "Grenade Launcher", Desc = "ZHA'KARI ONLY. Bursting bio-sac with a wide splash.",
-		Faction = "ZhaKari", ModelFrom = "Sunburst",
-		Damage = 80, Pellets = 1, Spread = 0, FireRate = 1.1, Range = 600, Splash = 18, Cash = 150000,
-		Body = rgb(28, 20, 24), Trim = rgb(130, 20, 34), Dark = rgb(15, 10, 12), Glow = rgb(225, 45, 60), Tracer = rgb(255, 70, 80),
-	},
-	VortexPlasmaCannon = {
-		Name = "Vortex Plasma Cannon", Slot = "Heavy", Class = "Rocket Launcher", Desc = "VEYDRAN ONLY. Spinning plasma orb with a massive blast.",
-		Faction = "Veydran", ModelFrom = "Redline",
-		Damage = 190, Pellets = 1, Spread = 0, FireRate = 2.2, Range = 900, Splash = 28, Cash = 650000,
-		Body = rgb(112, 58, 178), Trim = rgb(176, 136, 226), Dark = rgb(40, 24, 60), Glow = rgb(70, 225, 255), Tracer = rgb(120, 235, 255),
+		Body = rgb(80, 86, 92), Trim = rgb(196, 118, 38), Dark = rgb(40, 42, 46), Glow = rgb(255, 170, 60), Tracer = rgb(255, 200, 120),
 	},
 }
 Config.WeaponMaxLevel = 20
@@ -421,8 +352,62 @@ function Config.WeaponModelId(id, models)
 	return id
 end
 
+-- Moving-part rigs and reload keyframes for weapons modelled in blender/faction_weapons
+-- (ReplicatedStorage > WeaponRigs, generated). Only used once the weapon's own meshes are imported.
+function Config.WeaponRig(id, models)
+	if Config.WeaponModelId(id, models) ~= id then
+		return nil
+	end
+	local module = script.Parent:FindFirstChild("WeaponRigs")
+	if not module then
+		return nil
+	end
+	local ok, rigs = pcall(require, module)
+	return ok and rigs[id] or nil
+end
+
+-- Every mesh name a weapon is built from: Body/Trim/Dark/Glow plus any moving parts (mag, bolt...).
+function Config.WeaponMeshNames(id, models)
+	local prefix = "Weapon_" .. Config.WeaponModelId(id, models) .. "_"
+	local names = { prefix .. "Body", prefix .. "Trim", prefix .. "Dark", prefix .. "Glow" }
+	local rig = Config.WeaponRig(id, models)
+	for _, part in ipairs(rig and rig.Parts or {}) do
+		table.insert(names, prefix .. part)
+	end
+	return names
+end
+
+-- Reload pose at progress p (0..1): { [tag] = { CFrame (rig space), visible } }, eased between keys.
+function Config.WeaponRigPose(rig, p)
+	if not (rig and rig.Tracks) then
+		return nil
+	end
+	local t = math.clamp(p, 0, 1) * rig.Length
+	local pose = {}
+	for tag, keys in pairs(rig.Tracks) do
+		local a, b = keys[1], keys[#keys]
+		for i = 1, #keys - 1 do
+			if t >= keys[i][1] and t <= keys[i + 1][1] then
+				a, b = keys[i], keys[i + 1]
+				break
+			end
+		end
+		local span = b[1] - a[1]
+		local x = span > 0 and math.clamp((t - a[1]) / span, 0, 1) or 1
+		x = x * x * (3 - 2 * x) -- ease in/out
+		pose[tag] = { a[2]:Lerp(b[2], x), (a[3] and b[3]) or (x < 0.5 and a[3]) or (x >= 0.5 and b[3]) }
+	end
+	return pose
+end
+
 -- Old weapon names from earlier saves
-Config.WeaponRenames = { Rifle = "Ranger", Shotgun = "Breaker", Sniper = "Longwatch", Minigun = "Gravemaker", Launcher = "Redline" }
+-- Old weapon names from earlier saves. Guns removed on 2026-12-09 carry over (with their upgrade
+-- level) to the Terran gun that copied their stats; the rest are dropped on load.
+Config.WeaponRenames = {
+	Rifle = "TerranBreach", Shotgun = "TerranHammer", Sniper = "TerranLongshot", Launcher = "TerranBastion",
+	Ranger = "TerranBreach", Vespid = "TerranRaptor", Thornback = "TerranVanguard", Breaker = "TerranHammer",
+	Longwatch = "TerranLongshot", Redline = "TerranBastion", CombatKnife = "TerranBreacher",
+}
 
 function Config.WeaponSlotIndex(id)
 	local weapon = Config.Weapons[id]
@@ -797,8 +782,8 @@ function Config.DefaultData()
 		Clan = "",
 		Spins = 0,
 		LastFreeSpin = 0,
-		Weapons = { Ranger = 0, CombatKnife = 0 }, -- owned weapons and their upgrade level
-		Loadout = { "Ranger", "", "", "CombatKnife" }, -- Primary, Special, Heavy, Melee
+		Weapons = { TerranBreach = 0, TerranBreacher = 0 }, -- owned weapons and their upgrade level
+		Loadout = { "TerranBreach", "", "", "TerranBreacher" }, -- Primary, Special, Heavy, Melee
 		RocketSkins = { Classic = true },
 		CountrySkins = { Grassland = true },
 		EquippedRocket = "Classic",

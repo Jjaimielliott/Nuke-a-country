@@ -6,6 +6,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local STUDIO_SWITCH = false -- testing: Studio or the game's owner may switch faction (set below)
 
 local Factions = require(ReplicatedStorage:WaitForChild("Factions"))
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -28,6 +29,10 @@ local known = false -- had a state with faction info yet
 local pending = nil -- card picked but not confirmed
 local busy = false
 local autoOpened = false
+
+task.spawn(function()
+	STUDIO_SWITCH = Factions.CanTestSwitch(player)
+end)
 
 local function make(className, props, parent)
 	local inst = Instance.new(className)
@@ -184,7 +189,7 @@ for order, id in ipairs(Factions.Order) do
 	cards[id] = { Frame = card, Stroke = outline, Badge = badge, Colors = colors }
 
 	card.Activated:Connect(function()
-		if current ~= Factions.None or busy then
+		if (current ~= Factions.None and not STUDIO_SWITCH) or busy or id == current then
 			return
 		end
 		pending = id
@@ -198,15 +203,19 @@ local function redraw()
 	local chosen = current ~= Factions.None
 	for id, card in pairs(cards) do
 		local mine = id == current
-		local picked = not chosen and id == pending
+		local picked = id == pending and id ~= current
 		card.Stroke.Color = (mine or picked) and card.Colors.Glow or card.Colors.Secondary
 		card.Stroke.Thickness = (mine or picked) and 4 or 2
 		card.Frame.BackgroundColor3 = (mine or picked) and Color3.fromRGB(48, 52, 70) or ROW
 		card.Badge.Text = mine and "★ YOUR FACTION" or (picked and "SELECTED" or "")
-		card.Frame.AutoButtonColor = not chosen
+		card.Frame.AutoButtonColor = not chosen or STUDIO_SWITCH
 	end
 	local faction = Factions.Get(current)
-	if chosen and faction then
+	if chosen and faction and pending and pending ~= current and Factions.Get(pending) then
+		subtitle.Text = "Studio test: switch from the " .. faction.Name .. "?"
+		confirm.Text = busy and "SWITCHING..." or ("SWITCH TO " .. string.upper(Factions.List[pending].Name))
+		confirm.BackgroundColor3 = busy and GREY or GREEN
+	elseif chosen and faction then
 		subtitle.Text = "You belong to the " .. faction.Name .. "."
 		confirm.Text = "MEMBER"
 		confirm.BackgroundColor3 = GREY
@@ -232,7 +241,7 @@ close.Activated:Connect(function()
 end)
 
 confirm.Activated:Connect(function()
-	if busy or current ~= Factions.None or not pending then
+	if busy or not pending or pending == current or (current ~= Factions.None and not STUDIO_SWITCH) then
 		return
 	end
 	busy = true

@@ -1,0 +1,108 @@
+"""Terran Directorate - TD Bastion rocket launcher.
+
+Shoulder-fired tube wrapped in bolted octagonal armour shells, flared muzzle with
+the olive warhead visible inside, venturi exhaust bell, side targeting unit with an
+amber screen, carry handle, hazard markings.
+"""
+from terran_kit import *
+
+ID = "TDBastionLauncher"
+Z = 0.110
+R = 0.050
+DETAILS = [((0.40, 0, 0.11), (0.9, -0.7, 0.35), 0.55), ((-0.08, 0.06, 0.15), (-0.6, 1.0, 0.4), 0.5)]
+
+
+def build(M):
+    tube = cyl("tube", R, -0.470, 0.430, "X", 0, Z, segs=56)
+    cut(tube, [cyl("tube_bore", R - 0.006, -0.49, 0.45, "X", 0, Z, segs=48)])
+    finish(tube, B, M["cerakote"], bevel=0.0012)
+    # muzzle ring with hazard band
+    muz = lathe("muzzle", [(0.405, R + 0.004), (0.412, R + 0.011), (0.490, R + 0.013), (0.498, R + 0.009)], "X", 0, Z, segs=56)
+    cut(muz, [cyl("muz_bore", R - 0.002, 0.40, 0.51, "X", 0, Z, segs=48)] +
+        array(lambda i: box("muz_notch", (0.4975, 0, Z + R + 0.01), (0.008, 0.012, 0.012), rot=None), 1, (0, 0, 0)))
+    finish(muz, T, M["steel"], bevel=0.0012)
+    band = cyl("hazard", R + 0.0018, 0.360, 0.398, "X", 0, Z, segs=56)
+    cut(band, [cyl("hz_in", R - 0.002, 0.35, 0.41, "X", 0, Z, segs=48)])
+    finish(band, B, M["accent"], bevel=0.0006)
+    # warhead inside
+    war = lathe("warhead", [(0.300, R - 0.010), (0.400, R - 0.010), (0.440, 0.030), (0.462, 0.014), (0.470, 0.006)], "X", 0, Z, segs=48)
+    finish(war, D, M["olive"], bevel=0.0010)
+    probe = lathe("probe", [(0.468, 0.0065), (0.492, 0.0040), (0.500, 0.0)], "X", 0, Z, segs=20)
+    finish(probe, T, M["bright"], bevel=0.0)
+    finish(cyl("war_ring", 0.0405, 0.398, 0.404, "X", 0, Z, segs=48), B, M["accent"], bevel=0.0004)
+    # venturi bell
+    ven = lathe("venturi", [(-0.470, R + 0.002), (-0.500, R + 0.004), (-0.540, R + 0.020), (-0.560, R + 0.028), (-0.566, R + 0.026)], "X", 0, Z, segs=56)
+    cut(ven, [lathe("ven_in", [(-0.46, R - 0.008), (-0.500, R - 0.004), (-0.545, R + 0.012), (-0.575, R + 0.022)], "X", 0, Z, segs=48)] +
+        fine(array(lambda i: box("ven_fin", (-0.520, 0, Z), (0.03, 0.004, (R + 0.05) * 2), rot=[("X", i * 22.5)]), 8, (0, 0, 0))))
+    finish(ven, T, M["steel"], bevel=0.0010)
+
+    # armour shells: octagonal, two sections, bolted
+    def octo(r, x0, x1, name):
+        pts = [(r * math.cos(math.radians(22.5 + k * 45)), Z + r * math.sin(math.radians(22.5 + k * 45))) for k in range(8)]
+        return ext_yz(name, rounded(pts, 0.004), x0, x1)
+    for x0, x1 in ((-0.300, -0.030), (0.020, 0.300)):
+        sh = octo(R + 0.016, x0, x1, "shell")
+        cuts = [cyl("sh_bore", R + 0.0005, x0 - 0.01, x1 + 0.01, "X", 0, Z, segs=48)]
+        for k in range(8):
+            a = math.radians(k * 45)
+            cuts.append(box("seam", ((x0 + x1) / 2, (R + 0.016) * math.cos(a), Z + (R + 0.016) * math.sin(a)), (x1 - x0 - 0.03, 0.004, 0.004), rot=[("X", k * 45)]))
+        cut(sh, cuts)
+        finish(sh, B, M["armour"], bevel=0.0018)
+        for xs in (x0 + 0.012, x1 - 0.012):
+            for k in (1, 3, 5, 7):
+                a = math.radians(22.5 + k * 45 - 22.5)
+                rr = (R + 0.016) * math.cos(math.radians(22.5))
+                y, z = rr * math.cos(a), Z + rr * math.sin(a)
+                s = cyl("sh_screw", 0.0034, rr - 0.001, rr + 0.0018, "Z", 0, 0, segs=16)
+                rotate(s, k * 45 - 90, "X", (0, 0, 0))
+                move(s, (xs, 0, Z))
+                finish(s, T, M["steel"], bevel=0.0004)
+    for x in (-0.315, -0.015, 0.315):
+        finish(cyl("tube_band", R + 0.007, x - 0.008, x + 0.008, "X", 0, Z, segs=56), T, M["steel"], bevel=0.0008)
+    chevrons(M, -0.200, Z, 0.0614, n=4, size=0.016)
+    for side in (-1, 1):
+        warn = rbox("warn_plate", (0.160, side * 0.0613, Z), (0.090, 0.0016, 0.022), 0.002)
+        finish(warn, B, M["accent"], bevel=0.0003)
+
+    # grips and shoulder pad underneath
+    mount = rbox("grip_mount", (0.000, 0, Z - R - 0.010), (0.130, 0.040, 0.024), 0.004, axis="Y")
+    finish(mount, B, M["cerakote"], bevel=0.0014)
+    pistol_grip(M, -0.010, Z - R - 0.020, width=0.034)
+    trigger_group(M, 0.040, Z - R - 0.020)
+    fg = ext_xz("fore_grip", rounded([(0.205, Z - R - 0.004), (0.245, Z - R - 0.004), (0.240, Z - R - 0.105), (0.212, Z - R - 0.110), (0.200, Z - R - 0.100)], 0.008), -0.0165, 0.0165)
+    cut(fg, fine([box("fg_r", (0.222, s * 0.0168, Z - R - 0.030 - i * 0.012), (0.034, 0.0026, 0.0018)) for s in (-1, 1) for i in range(6)]))
+    finish(fg, D, M["polymer"], bevel=0.0035, segs=4 if high() else 2)
+    fgm = rbox("fg_mount", (0.225, 0, Z - R - 0.002), (0.060, 0.032, 0.012), 0.003, axis="Y")
+    finish(fgm, B, M["cerakote"], bevel=0.0010)
+    pad = ext_xz("shoulder_pad", rounded([(-0.330, Z - R + 0.004), (-0.150, Z - R + 0.004), (-0.170, Z - R - 0.028), (-0.310, Z - R - 0.030)], 0.010), -0.032, 0.032)
+    cut(pad, [cyl("pad_bore", R + 0.001, -0.35, -0.13, "X", 0, Z, segs=48)] + fine(array(lambda i: box("pad_rib", (-0.300, 0, Z - R - 0.030), (0.004, 0.08, 0.006)), 12, (0.013, 0, 0))))
+    finish(pad, D, M["rubber"], bevel=0.0020)
+
+    # targeting unit on the left
+    arm = rbox("tu_arm", (-0.060, R + 0.018, Z + 0.030), (0.040, 0.030, 0.014), 0.004, axis="X")
+    finish(arm, B, M["cerakote"], bevel=0.0010)
+    tu = rbox("tu_body", (-0.065, R + 0.048, Z + 0.040), (0.120, 0.034, 0.052), 0.006, axis="X")
+    cut(tu, [rbox("tu_screen_pocket", (-0.125, R + 0.048, Z + 0.042), (0.008, 0.026, 0.036), 0.003, axis="X"),
+             cyl("tu_lens_pocket", 0.012, -0.010, 0.000, "X", R + 0.048, Z + 0.042, segs=28)] +
+        fine(array(lambda i: box("tu_fin", (-0.085, R + 0.065, Z + 0.040), (0.004, 0.006, 0.040)), 6, (0.008, 0, 0))))
+    finish(tu, B, M["cerakote"], bevel=0.0014)
+    finish(rbox("tu_screen", (-0.1205, R + 0.048, Z + 0.042), (0.002, 0.024, 0.034), 0.002, axis="X"), G, M["glow"], bevel=0.0)
+    finish(cyl("tu_lens", 0.011, -0.004, -0.002, "X", R + 0.048, Z + 0.042, segs=28), D, M["glass"], bevel=0.0)
+    hood = rbox("tu_hood", (-0.131, R + 0.048, Z + 0.044), (0.012, 0.036, 0.044), 0.004, axis="X")
+    cut(hood, [rbox("hood_in", (-0.131, R + 0.048, Z + 0.042), (0.02, 0.028, 0.038), 0.003, axis="X")])
+    finish(hood, D, M["rubber"], bevel=0.0010)
+    for xs in (-0.110, -0.020):
+        hex_screw("tu_screw", (xs, R + 0.065, Z + 0.060), "Y", 1, T, M["steel"], r=0.0028)
+
+    # carry handle
+    hp = [(-0.110, Z + R), (-0.090, Z + R + 0.040), (0.090, Z + R + 0.040), (0.110, Z + R), (0.092, Z + R), (0.076, Z + R + 0.026),
+          (-0.076, Z + R + 0.026), (-0.092, Z + R)]
+    handle = ext_xz("handle", rounded(hp, [0.004, 0.010, 0.010, 0.004, 0.004, 0.006, 0.006, 0.004]), -0.010, 0.010)
+    finish(handle, B, M["cerakote"], bevel=0.0016)
+    grip_wrap = ext_xz("handle_wrap", rounded([(-0.060, Z + R + 0.025), (0.060, Z + R + 0.025), (0.060, Z + R + 0.041), (-0.060, Z + R + 0.041)], 0.003), -0.0115, 0.0115)
+    cut(grip_wrap, fine(array(lambda i: box("hw", (-0.055, 0, Z + R + 0.041), (0.0025, 0.03, 0.003)), 12, (0.010, 0, 0))))
+    finish(grip_wrap, D, M["rubber"], bevel=0.0010)
+    # flip sights
+    finish(rbox("rear_sight", (-0.160, 0, Z + R + 0.014), (0.010, 0.018, 0.028), 0.002, axis="X"), T, M["steel"], bevel=0.0005)
+    finish(rbox("front_sight", (0.340, 0, Z + R + 0.016), (0.008, 0.006, 0.030), 0.002, axis="Y"), T, M["steel"], bevel=0.0005)
+    finish(cyl("fs_dot", 0.0016, 0.3355, 0.3362, "X", 0, Z + R + 0.027, segs=10), G, M["glow"], bevel=0.0)

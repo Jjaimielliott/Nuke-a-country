@@ -17,15 +17,15 @@ local StateUpdate = Remotes:WaitForChild("StateUpdate")
 local SlotRemote = Remotes:WaitForChild("Slot")
 local PoseRemote = Remotes:WaitForChild("Pose")
 
-local loadout = { "Ranger", "", "", "CombatKnife" } -- Primary, Special, Heavy, Melee
-local weaponLevels = { Ranger = 0, CombatKnife = 0 }
+local loadout = { "TerranBreach", "", "", "TerranBreacher" } -- Primary, Special, Heavy, Melee
+local weaponLevels = { TerranBreach = 0, TerranBreacher = 0 }
 local faction = { FactionId = "" } -- for Config.WeaponAllowed (matches the server's choice of gun)
 local slot = 1
 local function currentWeapon()
 	local id = loadout[slot]
 	if not id or id == "" or not weaponLevels[id] or not Config.Weapons[id] or not Config.WeaponAllowed(id, faction) then
 		local primary = loadout[1]
-		id = (primary ~= "" and weaponLevels[primary] and Config.Weapons[primary] and Config.WeaponAllowed(primary, faction)) and primary or "Ranger"
+		id = (primary ~= "" and weaponLevels[primary] and Config.Weapons[primary] and Config.WeaponAllowed(primary, faction)) and primary or "TerranBreach"
 	end
 	return id, Config.Weapons[id]
 end
@@ -274,20 +274,26 @@ local function buildViewmodel()
 	local model = make("Model", { Name = "Viewmodel" }, workspace.CurrentCamera)
 	local parts = {}
 	local folder = ReplicatedStorage:FindFirstChild("Models")
-	local prefix = "Weapon_" .. Config.WeaponModelId(id, folder) .. "_" -- stand-in mesh until its own exists
 	local looks = {
 		Body = { weapon.Body, Enum.Material.Metal },
 		Trim = { weapon.Trim, Enum.Material.Metal },
 		Dark = { weapon.Dark, Enum.Material.Metal },
 		Glow = { weapon.Glow, Enum.Material.Neon },
 	}
+	-- moving parts (mag, bolt, pump...) are extra meshes Weapon_<Id>_<Tag>_<Group>; the reload animates them
+	local rig = Config.WeaponRig(id, folder)
 	local meshes = {}
-	for _, suffix in ipairs({ "Body", "Trim", "Dark", "Glow" }) do
-		local template = folder and folder:FindFirstChild(prefix .. suffix, true)
-		if template and template:IsA("BasePart") then
+	local bodyPosition = nil
+	for _, name in ipairs(Config.WeaponMeshNames(id, folder)) do -- stand-in mesh until its own exists
+		local template = folder and folder:FindFirstChild(name, true)
+		local tag, suffix = string.match(name, "^Weapon_[%w]+_(%a+)_(%a+)$")
+		suffix = suffix or string.match(name, "_(%a+)$")
+		if template and template:IsA("BasePart") and looks[suffix] then
 			local part = template:Clone()
+			-- textured weapons keep their baked SurfaceAppearance (glow parts are always plain neon)
+			local keepTextures = weapon.Textured and suffix ~= "Glow" and part:FindFirstChildOfClass("SurfaceAppearance") ~= nil
 			for _, child in ipairs(part:GetChildren()) do
-				if child:IsA("SurfaceAppearance") then
+				if child:IsA("SurfaceAppearance") and not keepTextures then
 					child:Destroy()
 				end
 			end
@@ -296,11 +302,16 @@ local function buildViewmodel()
 			part.CanQuery = false
 			part.CanTouch = false
 			part.CastShadow = false
-			part.Color = looks[suffix][1]
-			part.Material = looks[suffix][2]
+			if not keepTextures then
+				part.Color = looks[suffix][1]
+				part.Material = looks[suffix][2]
+			end
 			part.Size *= VIEWMODEL_SCALE
 			part.Parent = model
-			table.insert(meshes, { part, template.Position })
+			table.insert(meshes, { part, template.Position, tag })
+			if not tag and suffix == "Body" then
+				bodyPosition = template.Position
+			end
 		end
 	end
 	local front = -0.9
@@ -316,10 +327,16 @@ local function buildViewmodel()
 			local offset = (entry[2] - centre) * VIEWMODEL_SCALE
 			-- spin the whole assembly so the barrel points away from the camera
 			local placed = VIEWMODEL_FACE * CFrame.new(offset)
-			table.insert(parts, { entry[1], placed })
+			table.insert(parts, { entry[1], placed, entry[3], entry[1].Transparency })
 			minZ = math.min(minZ, placed.Position.Z - entry[1].Size.Z / 2)
 		end
 		front = minZ
+		if rig and rig.Tracks and bodyPosition then
+			-- rig keys live in the Blender layout; Ref is where the Body centre sits in it
+			rig = { Data = rig, Shift = bodyPosition - rig.Ref - centre }
+		else
+			rig = nil
+		end
 	else
 		-- block gun until the Blender models are imported
 		local function piece(size, offset, color, material)
@@ -364,7 +381,7 @@ local function buildViewmodel()
 	else
 		muzzleFlash = nil
 	end
-	return { Model = model, Parts = parts, Melee = weapon.Melee }
+	return { Model = model, Parts = parts, Melee = weapon.Melee, Rig = (#meshes > 0) and rig or nil }
 end
 
 ---------------------------------------------------------------------------
@@ -647,7 +664,9 @@ task.spawn(function()
 		end
 		world.ChildAdded:Connect(function(child)
 			if viewmodel and mine(child) then
-				child:Destroy()
+				-- after this frame: destroying it mid-ChildAdded spams Output with
+				-- "Something unexpectedly tried to set the parent of Part to NULL"
+				task.defer(child.Destroy, child)
 			end
 		end)
 	end
@@ -1241,12 +1260,19 @@ local function placeViewmodel(t, velocity)
 	local sights = CFrame.new(0, Config.AimSightHeight + bob, -1.5 + recoil * 0.15) * CFrame.Angles(math.rad(recoil * 3), 0, 0)
 	local anchor = camera.CFrame * hip:Lerp(sights, ads.Amount)
 
+	local rigPose = nil
 	if reloading() then
 		-- reload: the gun dips and rolls over to swap the mag, then snaps back up
 		local p = math.clamp((t - reloadStart) / math.max(reloadEnd - reloadStart, 0.1), 0, 1)
 		local dip = math.sin(p * math.pi)
-		local kick = p > 0.6 and math.sin((p - 0.6) / 0.4 * math.pi) * 0.25 or 0
-		anchor = anchor * CFrame.new(-0.25 * dip, -0.55 * dip + kick * 0.3, 0.3 * dip) * CFrame.Angles(math.rad(-25 * dip + kick * 20), math.rad(20 * dip), math.rad(35 * dip))
+		if viewmodel.Rig then
+			-- modelled weapon: play its own reload (mag out, bolt, pump...) and only dip a little
+			rigPose = Config.WeaponRigPose(viewmodel.Rig.Data, p)
+			anchor = anchor * CFrame.new(-0.1 * dip, -0.25 * dip, 0.1 * dip)
+		else
+			local kick = p > 0.6 and math.sin((p - 0.6) / 0.4 * math.pi) * 0.25 or 0
+			anchor = anchor * CFrame.new(-0.25 * dip, -0.55 * dip + kick * 0.3, 0.3 * dip) * CFrame.Angles(math.rad(-25 * dip + kick * 20), math.rad(20 * dip), math.rad(35 * dip))
+		end
 	end
 	if sliding then
 		anchor = anchor * CFrame.Angles(0, 0, math.rad(14)) * CFrame.new(-0.15, 0.1, 0)
@@ -1261,8 +1287,22 @@ local function placeViewmodel(t, velocity)
 			* CFrame.new(1.0 - s * 1.6, -0.8 + bob, -1.8 - s * 0.6)
 			* CFrame.Angles(math.rad(25 - s * 50), math.rad(10 + s * 40), math.rad(-20 + s * 60))
 	end
+	-- a rig key (Blender layout, studs) -> the same motion in viewmodel space (centred, scaled, spun)
+	local function toViewmodel(key)
+		local shifted = CFrame.new(viewmodel.Rig.Shift) * key * CFrame.new(-viewmodel.Rig.Shift)
+		return VIEWMODEL_FACE * (CFrame.new(shifted.Position * VIEWMODEL_SCALE) * shifted.Rotation) * VIEWMODEL_FACE:Inverse()
+	end
+	local gunMove = rigPose and rigPose.Gun and toViewmodel(rigPose.Gun[1]) or CFrame.identity
 	for _, entry in ipairs(viewmodel.Parts) do
-		entry[1].CFrame = anchor * entry[2]
+		local move = gunMove
+		local track = rigPose and entry[3] and rigPose[entry[3]]
+		if track then
+			move = move * toViewmodel(track[1])
+		end
+		if entry[4] then -- moving parts hide while "off the gun" (the old mag falling away, etc.)
+			entry[1].Transparency = (track and not track[2]) and 1 or entry[4]
+		end
+		entry[1].CFrame = anchor * move * entry[2]
 	end
 end
 
