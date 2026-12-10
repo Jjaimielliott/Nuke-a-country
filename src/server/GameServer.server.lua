@@ -293,6 +293,55 @@ L.TROOP_TURRET_SPOTS = {
 
 -- Movable buildings: each one's offset from its default spot (data.Layout)
 L.MOVABLE = { Launch = 50, Reactor = 20, Bank = 16, AirDefense = 16, Barracks = 22, Depot = 22 } -- footprint radius
+
+-- What stands on a brand new island. Everything else only appears once you buy
+-- its first upgrade, so a fresh plot isn't cluttered with level 0 buildings that
+-- do nothing yet. The upgrade consoles are always there, so you can still buy them.
+L.ALWAYS_BUILT = { Launch = true, Bank = true, Depot = true }
+L.BUILD_SPEC = { -- id -> { spot key, label height }
+	Reactor = { "REACTOR_SPOT", 34 },
+	AirDefense = { "AIR_HQ_SPOT", 16 },
+	Barracks = { "BARRACKS_SPOT", 14 },
+}
+-- Walk up to one of your buildings and press T to move it. Used both when the
+-- plot is first raised and when a building appears later, on its first upgrade.
+function L.addMovePrompt(plot, player, id)
+	local building = plot.B[id]
+	if not building or not L.MOVABLE[id] then
+		return
+	end
+	local prompt = make("ProximityPrompt", {
+		ActionText = "Move building",
+		ObjectText = Config.BuildingNames[id] or id,
+		KeyboardKeyCode = Enum.KeyCode.T,
+		HoldDuration = 0,
+		MaxActivationDistance = 30,
+		RequiresLineOfSight = false,
+		UIOffset = Vector2.new(0, 60),
+	}, building.Anchor)
+	prompt.Triggered:Connect(function(who)
+		if who ~= player then
+			return
+		end
+		if plot.Raider or combatPlot[player] then
+			fire(R.Notify, player, "You can't move buildings during a raid.")
+			return
+		end
+		fire(R.MoveModeRemote, player, id, L.MOVABLE[id])
+	end)
+end
+
+function L.buildingUnlocked(id, data)
+	if L.ALWAYS_BUILT[id] then
+		return true
+	end
+	for _, upgrade in ipairs(Config.BuildingUpgrades[id] or {}) do
+		if (data.Upgrades[upgrade] or 0) > 0 then
+			return true
+		end
+	end
+	return false
+end
 L.BASE_HALF = 100 -- the concrete base pad is 200 x 200
 L.CITY_INNER = 108 -- the city starts this far from the centre
 L.ROAD = 130 -- ring road distance from the centre
@@ -1025,6 +1074,9 @@ end
 
 local function rebuildReactor(plot, data)
 	local b = plot.B.Reactor
+	if not b then
+		return -- not unlocked yet; it is built when its first upgrade is bought
+	end
 	b.Folder:ClearAllChildren()
 	b.Saved = {}
 	local level = data.Upgrades.Reactor
@@ -1132,6 +1184,9 @@ end
 
 local function rebuildAirDefense(plot, data)
 	local b = plot.B.AirDefense
+	if not b then
+		return -- not unlocked yet; it is built when its first upgrade is bought
+	end
 	b.Folder:ClearAllChildren()
 	b.Saved = {}
 	plot.Turrets = {}
@@ -1489,6 +1544,9 @@ end
 
 local function rebuildBarracks(plot, data)
 	local b = plot.B.Barracks
+	if not b then
+		return -- not unlocked yet; it is built when its first upgrade is bought
+	end
 	b.Folder:ClearAllChildren()
 	b.Saved = {}
 	local p = L.at(plot, "Barracks", L.BARRACKS_SPOT)
@@ -2162,6 +2220,33 @@ function L.buildExpansions(plot, data)
 	end
 end
 
+-- Which building each upgrade belongs to, so buying the first level of an
+-- upgrade raises the building it lives on.
+L.UPGRADE_BUILDING = {}
+for building, upgrades in pairs(Config.BuildingUpgrades) do
+	for _, upgrade in ipairs(upgrades) do
+		L.UPGRADE_BUILDING[upgrade] = building
+	end
+end
+
+-- Put up a building that wasn't on the island before. Returns true if it built one.
+function L.raiseBuilding(plot, data, player, id)
+	if not id or plot.B[id] or not L.buildingUnlocked(id, data) then
+		return false
+	end
+	if id == "Airbase" then
+		L.buildAirbase(plot)
+		return true
+	end
+	local spec = L.BUILD_SPEC[id]
+	if not spec then
+		return false
+	end
+	makeBuilding(plot, id, L[spec[1]] + L.off(plot, id), spec[2])
+	L.addMovePrompt(plot, player, id)
+	return true
+end
+
 ---------------------------------------------------------------------------
 -- The whole plot
 ---------------------------------------------------------------------------
@@ -2242,38 +2327,21 @@ local function buildPlot(player, index, data)
 	plot.SignLabel = signLabel
 
 	makeBuilding(plot, "Launch", L.LAUNCH_SPOT + L.off(plot, "Launch"), 12)
-	makeBuilding(plot, "Reactor", L.REACTOR_SPOT + L.off(plot, "Reactor"), 34)
 	makeBuilding(plot, "Bank", L.BANK_SPOT + L.off(plot, "Bank"), 18)
-	makeBuilding(plot, "AirDefense", L.AIR_HQ_SPOT + L.off(plot, "AirDefense"), 16)
-	makeBuilding(plot, "Barracks", L.BARRACKS_SPOT + L.off(plot, "Barracks"), 14)
 	makeBuilding(plot, "Depot", L.DEPOT_SPOT + L.off(plot, "Depot"), 14)
+	for id, spec in pairs(L.BUILD_SPEC) do
+		if L.buildingUnlocked(id, data) then
+			makeBuilding(plot, id, L[spec[1]] + L.off(plot, id), spec[2])
+		end
+	end
 	L.buildExpansions(plot, data)
-	L.buildAirbase(plot)
+	if L.buildingUnlocked("Airbase", data) then
+		L.buildAirbase(plot)
+	end
 
 	-- Move prompts: walk up to one of your buildings and press T to move it
 	for id in pairs(L.MOVABLE) do
-		local building = plot.B[id]
-		if building then
-			local prompt = make("ProximityPrompt", {
-				ActionText = "Move building",
-				ObjectText = Config.BuildingNames[id] or id,
-				KeyboardKeyCode = Enum.KeyCode.T,
-				HoldDuration = 0,
-				MaxActivationDistance = 30,
-				RequiresLineOfSight = false,
-				UIOffset = Vector2.new(0, 60),
-			}, building.Anchor)
-			prompt.Triggered:Connect(function(who)
-				if who ~= player then
-					return
-				end
-				if plot.Raider or combatPlot[player] then
-					fire(R.Notify, player, "You can't move buildings during a raid.")
-					return
-				end
-				fire(R.MoveModeRemote, player, id, L.MOVABLE[id])
-			end)
-		end
+		L.addMovePrompt(plot, player, id)
 	end
 
 	-- Weapons Depot: fire special weapons from here
@@ -4707,6 +4775,11 @@ buyUpgrade = function(player, id, currency)
 	progressQuest(player, "Upgrades")
 	if id == "Reactor" then
 		progressQuest(player, "ReactorUpgrade")
+	end
+
+	-- first level of an upgrade puts its building on the island
+	if L.raiseBuilding(plot, data, player, L.UPGRADE_BUILDING[id]) then
+		fire(R.Notify, player, (Config.BuildingNames[L.UPGRADE_BUILDING[id]] or "A building") .. " built!")
 	end
 
 	if id == "Drills" then
