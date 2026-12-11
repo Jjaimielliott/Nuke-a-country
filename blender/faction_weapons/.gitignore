@@ -4,3 +4,4 @@ renders/
 export/**/*.png
 export/**/*.glb
 export/**/*.fbx
+__pycache__/

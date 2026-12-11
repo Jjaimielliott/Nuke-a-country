@@ -147,6 +147,12 @@ def shoot(path, direction, ortho=None, focus=(0.13, 0, -0.03), lens=60, dist=1.9
 BOUNDS = {}
 
 
+def fx_shot(W, prefix):
+    """optional still of the weapon's firing effects (module defines fx_shots)"""
+    if hasattr(W, "fx_shots"):
+        W.fx_shots(shoot, BOUNDS, os.path.join(HERE, "renders"), prefix)
+
+
 def frame(objs):
     from mathutils import Vector
     pts = [o.matrix_world @ Vector(c) for o in objs for c in o.bound_box]
@@ -189,6 +195,7 @@ def main():
     frame(list(hi.values()))
     if MODE == "preview":
         views(MODULE + "_preview", details=getattr(W, "DETAILS", ()))
+        fx_shot(W, MODULE + "_preview")
         log("DONE")
         return
     bake_and_export(W, mats, hi, lo)
@@ -248,87 +255,112 @@ def bake_and_export(W, mats, hi, lo):
         lo[g].data.materials.clear()
         lo[g].data.materials.append(m)
         lo[g].hide_render = False
-    LOW = wlib.join([lo[g] for g in groups], "LOW")
     HIGH = wlib.join(list(hi.values()), "HIGH")
-    select_only([LOW], LOW)
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.smart_project(angle_limit=math.radians(55), island_margin=0.004, area_weight=0.6)
-    bpy.ops.uv.pack_islands(margin=0.004, rotate=True)
-    bpy.ops.object.mode_set(mode="OBJECT")
-    log("uv done")
-
-    imgs = {}
-    for ch, colour in (("color", True), ("rough", False), ("metal", False), ("normal", False), ("ao", False)):
-        im = bpy.data.images.new(W.ID + "_" + ch, SIZE, SIZE, alpha=False, float_buffer=False)
-        im.colorspace_settings.name = "sRGB" if colour else "Non-Color"
-        imgs[ch] = im
-
-    def target(ch):
-        for m in gmats.values():
-            N = m.node_tree.nodes
-            t = N.get("TARGET") or N.new("ShaderNodeTexImage")
-            t.name = "TARGET"
-            t.image = imgs[ch]
-            N.active = t
-
+    # texture sets: by default one atlas for the whole gun. TEXTURE_SETS = "per_group" gives every mesh group its own
+    # 1024 set (Roblox caps a texture at 1024 but each MeshPart has its own SurfaceAppearance -> far more texels).
+    sets = getattr(W, "TEXTURE_SETS", None)
+    if sets == "per_group":
+        sets = {g: [g] for g in groups if "_" not in g and g != "Glow"}  # static Body / Dark / Trim: one set each
+        for g in groups:
+            if g.endswith("Glow"):  # glow renders as plain neon in game: rides along in the Trim set
+                (sets.get("Trim") or next(iter(sets.values()))).append(g)
+            elif "_" in g:  # moving parts share one "Rig" set
+                sets.setdefault("Rig", []).append(g)
+    if not sets:
+        sets = {"": list(groups)}
+    W._texset = {g: sn for sn, ms in sets.items() for g in ms}
     sc.render.bake.margin = 12
-    select_only([HIGH, LOW], LOW)
     common = dict(use_selected_to_active=True, cage_extrusion=0.0025, max_ray_distance=0.008, margin=12)
     t0 = time.time()
-    sc.cycles.samples = 8
-    target("normal"); bpy.ops.object.bake(type="NORMAL", **common); log("baked normal %.0fs" % (time.time() - t0))
-    sc.cycles.samples = 128
-    target("ao"); bpy.ops.object.bake(type="AO", **common); log("baked ao %.0fs" % (time.time() - t0))
-    sc.cycles.samples = 64
     surf = list(mats.values())
-    for ch, key in (("color", "CH_color"), ("rough", "CH_rough"), ("metal", "CH_metal")):
-        wlib.set_bake_channel(surf, key)
-        target(ch)
-        bpy.ops.object.bake(type="EMIT", **common)
-        log("baked", ch, "%.0fs" % (time.time() - t0))
-    wlib.set_bake_channel(surf, None)
+    set_objs = []
+    for sn, members in sets.items():
+        SO = wlib.join([lo[g] for g in members], "LOWSET_" + (sn or "all"))
+        set_objs.append(SO)
+        select_only([SO], SO)
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.uv.smart_project(angle_limit=math.radians(55), island_margin=0.004, area_weight=0.6)
+        bpy.ops.uv.pack_islands(margin=0.004, rotate=True)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        tag = W.ID + ("_" + sn if sn else "")
+        imgs = {}
+        for ch, colour in (("color", True), ("rough", False), ("metal", False), ("normal", False), ("ao", False)):
+            im = bpy.data.images.new(tag + "_" + ch, SIZE, SIZE, alpha=False, float_buffer=False)
+            im.colorspace_settings.name = "sRGB" if colour else "Non-Color"
+            imgs[ch] = im
 
-    # Roblox has no AO slot: multiply it into the colour map. Save everything at 1024.
-    col = np.empty(SIZE * SIZE * 4, dtype=np.float32); imgs["color"].pixels.foreach_get(col)
-    ao = np.empty(SIZE * SIZE * 4, dtype=np.float32); imgs["ao"].pixels.foreach_get(ao)
-    out = bpy.data.images.new(W.ID + "_ColorMap", SIZE, SIZE, alpha=False)
-    mixed = col.copy()
-    for c in range(3):
-        mixed[c::4] = col[c::4] * (0.35 + 0.65 * ao[c::4])
-    out.pixels.foreach_set(mixed)
-    final = {"ColorMap": out, "NormalMap": imgs["normal"], "RoughnessMap": imgs["rough"], "MetalnessMap": imgs["metal"], "AO": imgs["ao"]}
-    for name, im in final.items():
-        im.scale(1024, 1024)
-        im.filepath_raw = os.path.join(EX, f"{W.ID}_{name}.png")
-        im.file_format = "PNG"
-        im.save()
-    final["NormalMap"].colorspace_settings.name = "Non-Color"
+        def target(ch):
+            for g in members:
+                N = gmats[g].node_tree.nodes
+                t = N.get("TARGET") or N.new("ShaderNodeTexImage")
+                t.name = "TARGET"
+                t.image = imgs[ch]
+                N.active = t
+
+        select_only([HIGH, SO], SO)
+        sc.cycles.samples = 8
+        target("normal"); bpy.ops.object.bake(type="NORMAL", **common)
+        sc.cycles.samples = 128
+        target("ao"); bpy.ops.object.bake(type="AO", **common)
+        sc.cycles.samples = 64
+        for ch, key in (("color", "CH_color"), ("rough", "CH_rough"), ("metal", "CH_metal")):
+            wlib.set_bake_channel(surf, key)
+            target(ch)
+            bpy.ops.object.bake(type="EMIT", **common)
+        wlib.set_bake_channel(surf, None)
+        log("baked set", sn or "all", members, "%.0fs" % (time.time() - t0))
+
+        # Roblox has no AO slot: multiply it into the colour map. Save everything at 1024.
+        col = np.empty(SIZE * SIZE * 4, dtype=np.float32); imgs["color"].pixels.foreach_get(col)
+        ao = np.empty(SIZE * SIZE * 4, dtype=np.float32); imgs["ao"].pixels.foreach_get(ao)
+        out = bpy.data.images.new(tag + "_ColorMap", SIZE, SIZE, alpha=False)
+        mixed = col.copy()
+        for c in range(3):
+            mixed[c::4] = col[c::4] * (0.35 + 0.65 * ao[c::4])
+        out.pixels.foreach_set(mixed)
+        final = {"ColorMap": out, "NormalMap": imgs["normal"], "RoughnessMap": imgs["rough"], "MetalnessMap": imgs["metal"], "AO": imgs["ao"]}
+        for name, im in final.items():
+            im.scale(1024, 1024)
+            im.filepath_raw = os.path.join(EX, f"{tag}_{name}.png")
+            im.file_format = "PNG"
+            im.save()
+        final["NormalMap"].colorspace_settings.name = "Non-Color"
+
+        # preview material = exactly what Roblox gets (colour+AO, normal, roughness, metalness)
+        for g in members:
+            m = gmats[g]
+            nt = m.node_tree; N, L = nt.nodes, nt.links
+            N.clear()
+            outn = N.new("ShaderNodeOutputMaterial"); b = N.new("ShaderNodeBsdfPrincipled")
+            L.new(b.outputs[0], outn.inputs["Surface"])
+            def tex(key, sock):
+                t = N.new("ShaderNodeTexImage"); t.image = final[key]
+                L.new(t.outputs["Color"], sock)
+                return t
+            tex("ColorMap", b.inputs["Base Color"])
+            tex("RoughnessMap", b.inputs["Roughness"])
+            tex("MetalnessMap", b.inputs["Metallic"])
+            nm = N.new("ShaderNodeNormalMap"); tex("NormalMap", nm.inputs["Color"]); L.new(nm.outputs["Normal"], b.inputs["Normal"])
+            if g in getattr(W, "TRANSLUCENT", {}):  # energy that should read see-through (e.g. a hard-light blade aura)
+                b.inputs["Alpha"].default_value = float(W.TRANSLUCENT[g])
+                for attr, val in (("surface_render_method", "BLENDED"), ("blend_method", "BLEND")):
+                    try:
+                        setattr(m, attr, val)
+                    except Exception:
+                        pass
+            if g.endswith("Glow"):
+                t = N.new("ShaderNodeTexImage"); t.image = final["ColorMap"]
+                L.new(t.outputs["Color"], b.inputs["Emission Color"]); b.inputs["Emission Strength"].default_value = float(getattr(W, "GLOW_PREVIEW", 6.0))
     log("textures saved")
-
-    # preview material = exactly what Roblox gets (colour+AO, normal, roughness, metalness)
-    for g, m in gmats.items():
-        nt = m.node_tree; N, L = nt.nodes, nt.links
-        N.clear()
-        outn = N.new("ShaderNodeOutputMaterial"); b = N.new("ShaderNodeBsdfPrincipled")
-        L.new(b.outputs[0], outn.inputs["Surface"])
-        def tex(key, sock, noncolor=True):
-            t = N.new("ShaderNodeTexImage"); t.image = final[key]
-            L.new(t.outputs["Color"], sock)
-            return t
-        tex("ColorMap", b.inputs["Base Color"])
-        tex("RoughnessMap", b.inputs["Roughness"])
-        tex("MetalnessMap", b.inputs["Metallic"])
-        nm = N.new("ShaderNodeNormalMap"); tex("NormalMap", nm.inputs["Color"]); L.new(nm.outputs["Normal"], b.inputs["Normal"])
-        if g.endswith("Glow"):
-            t = N.new("ShaderNodeTexImage"); t.image = final["ColorMap"]
-            L.new(t.outputs["Color"], b.inputs["Emission Color"]); b.inputs["Emission Strength"].default_value = 6.0
+    LOW = wlib.join(set_objs, "LOW")
     HIGH.hide_render = True
     LOW.hide_render = False
     log("game mesh tris", tris([LOW]))
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, MODULE + ".blend"))
     views(MODULE + "_game", details=getattr(W, "DETAILS", ()))
     sheet(MODULE)
+    fx_shot(W, MODULE + "_game")
 
     # export: one MeshPart per group (Roblox limit ~20k tris each), named like the game expects
     parts = separate_parts(W, LOW)
@@ -361,22 +393,30 @@ def export_game(W, parts):
     pts = [body.matrix_world @ v.co for v in body.data.vertices]
     centre = [(min(p[i] for p in pts) + max(p[i] for p in pts)) / 2 for i in range(3)]
 
-    tex = bpy.data.materials.new("WeaponTex_" + gid)
-    tex.use_nodes = True
-    N, L = tex.node_tree.nodes, tex.node_tree.links
-    bsdf = N["Principled BSDF"]
-    def img(name, sock, noncolor):
-        t = N.new("ShaderNodeTexImage")
-        t.image = bpy.data.images.load(os.path.join(EX, f"{W.ID}_{name}.png"), check_existing=True)
-        if noncolor:
-            t.image.colorspace_settings.name = "Non-Color"
-        L.new(t.outputs["Color"], sock)
-    img("ColorMap", bsdf.inputs["Base Color"], False)
-    img("RoughnessMap", bsdf.inputs["Roughness"], True)
-    img("MetalnessMap", bsdf.inputs["Metallic"], True)
-    nm = N.new("ShaderNodeNormalMap")
-    img("NormalMap", nm.inputs["Color"], True)
-    L.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
+    texmats = {}
+    def texmat(sn):
+        if sn in texmats:
+            return texmats[sn]
+        tag = W.ID + ("_" + sn if sn else "")
+        tex = bpy.data.materials.new("WeaponTex_" + gid + ("_" + sn if sn else ""))
+        tex.use_nodes = True
+        N, L = tex.node_tree.nodes, tex.node_tree.links
+        bsdf = N["Principled BSDF"]
+        def img(name, sock, noncolor):
+            t = N.new("ShaderNodeTexImage")
+            t.image = bpy.data.images.load(os.path.join(EX, f"{tag}_{name}.png"), check_existing=True)
+            if noncolor:
+                t.image.colorspace_settings.name = "Non-Color"
+            L.new(t.outputs["Color"], sock)
+        img("ColorMap", bsdf.inputs["Base Color"], False)
+        img("RoughnessMap", bsdf.inputs["Roughness"], True)
+        img("MetalnessMap", bsdf.inputs["Metallic"], True)
+        nm = N.new("ShaderNodeNormalMap")
+        img("NormalMap", nm.inputs["Color"], True)
+        L.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
+        texmats[sn] = tex
+        return tex
+    texset = getattr(W, "_texset", {})
     glow = bpy.data.materials.new("WeaponGlow_" + gid)
 
     saved = []
@@ -387,7 +427,7 @@ def export_game(W, parts):
         key = o.name[len(f"Weapon_{W.ID}_"):]
         o.name = f"Weapon_{gid}_{key}"
         o.data.materials.clear()
-        o.data.materials.append(glow if key.endswith("Glow") else tex)
+        o.data.materials.append(glow if key.endswith("Glow") else texmat(texset.get(key, "")))
     select_only(parts, parts[0])
     path = os.path.join(EX, gid + "_GAME.fbx")
     bpy.ops.export_scene.fbx(filepath=path, use_selection=True, axis_forward="-Z", axis_up="Y", apply_scale_options="FBX_SCALE_UNITS",
@@ -481,6 +521,8 @@ def reload_anim(W, parts):
     with open(os.path.join(EX, W.ID + "_reload.json"), "w") as fh:
         json.dump({"id": W.ID, "units": "metres/degrees, Blender axes (X muzzle, Y left, Z up)", **spec}, fh, indent=1)
     log("reload keys written")
+    if hasattr(W, "reload_fx"):  # weapon-specific preview effects (steam, glow), video only
+        W.reload_fx(sc, empties, fps)
 
     # preview video: same 3/4 camera as the product shots, pulled back so dropped parts stay in frame
     try:

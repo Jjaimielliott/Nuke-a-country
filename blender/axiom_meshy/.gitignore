@@ -1,0 +1,8 @@
+# Meshy source copies and build outputs are large binaries; scripts and the review sheet are kept.
+source/
+export/
+renders/*
+!renders/REVIEW_*.jpg
+*.blend
+*.blend1
+__pycache__/

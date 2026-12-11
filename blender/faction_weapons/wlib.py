@@ -425,7 +425,11 @@ def pin(name, x, z, w, group, mat, r=0.0028, cap=0.0004):
 
 # ------------------------------------------------------------------ materials (procedural, bake source)
 def surface(name, base, rough, metal, wear=None, wear_amt=0.0, wear_metal=1.0, grime=0.45,
-            noise=0.06, emit=None, emit_strength=0.0, edge_dist=0.0035, flecks=0.0):
+            noise=0.06, emit=None, emit_strength=0.0, edge_dist=0.0035, flecks=0.0,
+            relief=None, relief_scale=60.0, relief_amt=0.0006, crack_dark=0.35, tint2=None, tint_scale=9.0):
+    """relief: None | "chitin" (voronoi cell plates with recessed cracks + pitting) | "fiber" (muscle striations
+    along X) -- a bump on the bake-source material, so it bakes into the game normal map and darkens the colour map.
+    tint2: second base colour blended in by a low-frequency noise (gives plates a hue drift)."""
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -487,6 +491,34 @@ def surface(name, base, rough, metal, wear=None, wear_amt=0.0, wear_metal=1.0, g
     # grime in cavities
     g = math_("SUBTRACT", 1.0, cav_ao.outputs["AO"], clamp=True)
     g = math_("MULTIPLY", g, grime, clamp=True)
+    # sculpted relief: h = 1 on raised surface, 0 in cracks / between fibres
+    h = None
+    if relief:
+        mp = node("ShaderNodeMapping")
+        L.new(tc.outputs["Object"], mp.inputs["Vector"])
+        if relief == "fiber":
+            mp.inputs["Scale"].default_value = (0.07, 1.0, 1.0)
+            fb = node("ShaderNodeTexNoise"); fb.inputs["Scale"].default_value = relief_scale; fb.inputs["Detail"].default_value = 6
+            fb.inputs["Roughness"].default_value = 0.62
+            L.new(mp.outputs[0], fb.inputs["Vector"])
+            h = math_("MULTIPLY", math_("SUBTRACT", fb.outputs["Fac"], 0.30), 2.4, clamp=True)
+        else:
+            warp = node("ShaderNodeTexNoise"); warp.inputs["Scale"].default_value = relief_scale * 0.35; warp.inputs["Detail"].default_value = 2
+            L.new(tc.outputs["Object"], warp.inputs["Vector"])
+            wv = vmath("ADD", mp.outputs[0], vmath("SCALE", warp.outputs["Color"], None, 0.6 / relief_scale))
+            vo = node("ShaderNodeTexVoronoi", feature="DISTANCE_TO_EDGE"); vo.inputs["Scale"].default_value = relief_scale
+            L.new(wv, vo.inputs["Vector"])
+            crack = math_("MULTIPLY", vo.outputs["Distance"], 9.0, clamp=True)          # 0 in the crack, 1 inside a cell
+            dome = node("ShaderNodeTexVoronoi"); dome.inputs["Scale"].default_value = relief_scale
+            L.new(wv, dome.inputs["Vector"])
+            cell = math_("SUBTRACT", 1.0, math_("MULTIPLY", dome.outputs["Distance"], 1.1), clamp=True)  # each cell swells
+            pit = math_("MULTIPLY", math_("SUBTRACT", fine.outputs["Fac"], 0.5), 0.35)
+            h = math_("ADD", math_("MULTIPLY", crack, math_("ADD", 0.55, math_("MULTIPLY", cell, 0.45))), pit, clamp=True)
+        bump = node("ShaderNodeBump")
+        bump.inputs["Strength"].default_value = 1.0
+        bump.inputs["Distance"].default_value = relief_amt
+        L.new(h, bump.inputs["Height"])
+        L.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
     # base colour with a little noise variation, darkened by grime, edges revealed
     var = math_("SUBTRACT", nz.outputs["Fac"], 0.5)
     var = math_("MULTIPLY", var, noise * 2)
@@ -496,7 +528,17 @@ def surface(name, base, rough, metal, wear=None, wear_amt=0.0, wear_metal=1.0, g
         fl = math_("SUBTRACT", fine.outputs["Fac"], 0.5)
         fl = math_("MULTIPLY", fl, flecks)
         shade = math_("ADD", shade, fl)
-    col = vmath("SCALE", tuple(base), None, shade)
+    if h is not None:
+        shade = math_("SUBTRACT", shade, math_("MULTIPLY", math_("SUBTRACT", 1.0, h), crack_dark))
+    if tint2 is not None:
+        tn = node("ShaderNodeTexNoise"); tn.inputs["Scale"].default_value = tint_scale; tn.inputs["Detail"].default_value = 1
+        L.new(tc.outputs["Object"], tn.inputs["Vector"])
+        tf = math_("MULTIPLY", math_("SUBTRACT", tn.outputs["Fac"], 0.35), 3.3, clamp=True)
+        mx = node("ShaderNodeMix", data_type="RGBA")
+        L.new(tf, mx.inputs["Factor"]); mx.inputs[6].default_value = (*tuple(base)[:3], 1); mx.inputs[7].default_value = (*tuple(tint2)[:3], 1)
+        col = vmath("MULTIPLY", mx.outputs[2], vmath("SCALE", (1, 1, 1), None, shade))
+    else:
+        col = vmath("SCALE", tuple(base), None, shade)
     if wear is not None:
         wc = vmath("SUBTRACT", tuple(wear), col)
         wc = vmath("SCALE", wc, None, edge)
@@ -504,6 +546,8 @@ def surface(name, base, rough, metal, wear=None, wear_amt=0.0, wear_metal=1.0, g
     # roughness
     r = math_("ADD", rough, math_("MULTIPLY", math_("SUBTRACT", fine.outputs["Fac"], 0.5), 0.12))
     r = math_("ADD", r, math_("MULTIPLY", g, 0.4))
+    if h is not None:
+        r = math_("ADD", r, math_("MULTIPLY", math_("SUBTRACT", 1.0, h), 0.25))
     r = math_("SUBTRACT", r, math_("MULTIPLY", edge, 0.3), clamp=True)
     # metalness: paint wears through to bare metal
     mt = math_("ADD", metal, math_("MULTIPLY", edge, wear_metal - metal), clamp=True)
