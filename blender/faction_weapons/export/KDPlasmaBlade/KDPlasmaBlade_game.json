@@ -1,0 +1,16 @@
+{
+ "game_id": "KetharPlasmaBlade",
+ "studs_per_metre": 4.0,
+ "body_centre": [
+  0.24162384122610092,
+  0.0,
+  0.0
+ ],
+ "parts": [
+  "Body",
+  "Dark",
+  "Glow",
+  "Trim"
+ ],
+ "reload": null
+}

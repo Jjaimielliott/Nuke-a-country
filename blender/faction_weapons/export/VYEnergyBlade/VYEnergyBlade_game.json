@@ -1,0 +1,16 @@
+{
+ "game_id": "VeydranEnergyBlade",
+ "studs_per_metre": 4.0,
+ "body_centre": [
+  -0.09000000171363354,
+  0.0,
+  -0.014783015474677086
+ ],
+ "parts": [
+  "Body",
+  "Dark",
+  "Glow",
+  "Trim"
+ ],
+ "reload": null
+}

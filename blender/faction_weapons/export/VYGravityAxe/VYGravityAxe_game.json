@@ -1,0 +1,16 @@
+{
+ "game_id": "VeydranGravityAxe",
+ "studs_per_metre": 4.0,
+ "body_centre": [
+  0.12999999523162842,
+  0.0,
+  0.0
+ ],
+ "parts": [
+  "Body",
+  "Dark",
+  "Glow",
+  "Trim"
+ ],
+ "reload": null
+}

@@ -212,6 +212,96 @@ local function rocketSkin(player)
 end
 
 local L = {} -- island layout: colours and building spots (relative to the island centre)
+
+-- Imported weapon meshes must live in ReplicatedStorage > Models. Studio's Import 3D drops them in
+-- Workspace, so at startup the first copy of each Weapon_<Id>_Body found elsewhere has its imported
+-- model moved into Models > <Faction>; extra copies (imported twice) go to ServerStorage >
+-- ImportedDuplicates, out of sight. Nothing is deleted, and the saved place is unchanged, so drag
+-- them in Explorer whenever convenient to make it permanent.
+function L.gatherWeaponModels()
+	local models = ReplicatedStorage:FindFirstChild("Models")
+	if not models then
+		models = Instance.new("Folder")
+		models.Name = "Models"
+		models.Parent = ReplicatedStorage
+	end
+	local serverStorage = game:GetService("ServerStorage")
+	local roots = { workspace, serverStorage, Lighting, game:GetService("StarterPack") }
+	local duplicates = nil
+	local moved, extra = 0, 0
+	local function topModel(part, root)
+		local top = part
+		while top.Parent and top.Parent ~= root and top.Parent:IsA("Model") do
+			top = top.Parent
+		end
+		return top
+	end
+	-- { mesh name, Models subfolder }: faction weapons, then the Meshy faction turrets
+	local wanted = {}
+	for id, weapon in pairs(Config.Weapons) do
+		table.insert(wanted, { "Weapon_" .. id .. "_Body", weapon.Faction or "Shared" })
+	end
+	for _, id in ipairs(Config.FactionTurretOrder or {}) do
+		local info = Config.TurretTypes[id]
+		table.insert(wanted, { info.Mesh, "Turrets" })
+	end
+	for _, entry in ipairs(wanted) do
+		local name = entry[1]
+		local placed = models:FindFirstChild(name, true) ~= nil
+		for _, root in ipairs(roots) do
+			for _, part in ipairs(root:GetDescendants()) do
+				if part.Name == name and part:IsA("BasePart") and not part:IsDescendantOf(models)
+					and not (duplicates and part:IsDescendantOf(duplicates)) then
+					local top = topModel(part, root)
+					if not placed then
+						local factionName = entry[2]
+						local folder = models:FindFirstChild(factionName)
+						if not folder then
+							folder = Instance.new("Folder")
+							folder.Name = factionName
+							folder.Parent = models
+						end
+						top.Parent = folder
+						placed = true
+						moved += 1
+					elseif top ~= part or top.Parent ~= nil then
+						if not duplicates then
+							duplicates = serverStorage:FindFirstChild("ImportedDuplicates") or Instance.new("Folder")
+							duplicates.Name = "ImportedDuplicates"
+							duplicates.Parent = serverStorage
+						end
+						top.Parent = duplicates
+						extra += 1
+					end
+				end
+			end
+		end
+	end
+	if moved + extra > 0 then
+		print(string.format("[NukeACountry] Weapon / turret models: moved %d into ReplicatedStorage > Models, %d extra copies into ServerStorage > ImportedDuplicates (this session only; drag them in Explorer to make it permanent).", moved, extra))
+	end
+	-- weapons in the shop whose model isn't in the place at all (they show the block gun)
+	local missing = {}
+	for _, id in ipairs(Config.WeaponOrder) do
+		if not models:FindFirstChild("Weapon_" .. id .. "_Body", true) then
+			table.insert(missing, id .. "_GAME.fbx")
+		end
+	end
+	if #missing > 0 then
+		warn("[NukeACountry] Weapon models not in the place (import from blender/faction_meshy/game_import/ALL): " .. table.concat(missing, ", "))
+	end
+	local missingTurrets = {}
+	for _, id in ipairs(Config.FactionTurretOrder or {}) do
+		if not models:FindFirstChild(Config.TurretTypes[id].Mesh, true) then
+			table.insert(missingTurrets, id .. "_GAME.fbx")
+		end
+	end
+	if #missingTurrets > 0 then
+		warn("[NukeACountry] Turret models not in the place (import from blender/faction_turrets/game_import/ALL): " .. table.concat(missingTurrets, ", "))
+	end
+end
+L.gatherWeaponModels()
+
 L.FactionService = require(game:GetService("ServerScriptService"):WaitForChild("FactionService")) -- on L: 200-local limit
 L.CountryNameService = require(game:GetService("ServerScriptService"):WaitForChild("CountryNameService"))
 L.OLIVE = Color3.fromRGB(85, 100, 60)
@@ -744,6 +834,7 @@ local function buildState(player)
 		EquippedTurret = data.EquippedTurret,
 		Faction = L.FactionService.ClientState(data),
 		FactionId = data.FactionId, -- lets Config's price formulas match the server on the client
+		WeaponPremium = L.weaponPremiumList and L.weaponPremiumList(player) or {}, -- premium levels 10-16 unlocked
 		-- the player's own country name (CountryName above is the tier name, e.g. "Pebble Isle")
 		OwnCountry = L.CountryNameService.ClientState(player, data),
 	}
@@ -1182,6 +1273,60 @@ local function rebuildBank(plot, data)
 	end
 end
 
+-- Meshy faction turret (Config.TurretTypes[id].Mesh): one textured mesh, kept textured, base on `spot`,
+-- welded to an invisible TurretHead that only turns left/right (YawOnly) so the base stays flat.
+-- Returns the head, or nil when the mesh isn't in ReplicatedStorage > Models yet.
+function L.placeMeshTurret(info, spot, parent)
+	local folder = ReplicatedStorage:FindFirstChild("Models")
+	local template = folder and folder:FindFirstChild(info.Mesh, true)
+	if not template or not template:IsA("BasePart") then
+		return nil
+	end
+	local model = Instance.new("Model")
+	model.Name = info.Mesh
+	local part = template:Clone()
+	part.Anchored = false
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CFrame = CFrame.new()
+	part.Parent = model
+	local _, size = model:GetBoundingBox()
+	local largest = math.max(size.X, size.Y, size.Z)
+	if largest > 0 then
+		model:ScaleTo(model:GetScale() * (info.Size or 14) / largest)
+	end
+	local bbCF, bbSize = model:GetBoundingBox()
+	local centre = spot + Vector3.new(0, bbSize.Y / 2, 0)
+	model:PivotTo(CFrame.new(centre) * CFrame.new(bbCF.Position):ToObjectSpace(model:GetPivot()))
+	local head = make("Part", {
+		Name = "TurretHead",
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		Transparency = 1,
+		Size = Vector3.new(2, 2, 2),
+		CFrame = CFrame.new(centre),
+	}, parent)
+	head:SetAttribute("YawOnly", true)
+	weldModel(model, head)
+	return head
+end
+
+-- Points a turret head at `target`; YawOnly heads (Meshy turrets) turn flat, never tilt.
+function L.aimTurret(head, target)
+	local from = head.Position
+	if head:GetAttribute("YawOnly") then
+		local flat = Vector3.new(target.X, from.Y, target.Z)
+		if (flat - from).Magnitude > 0.1 then
+			head.CFrame = CFrame.lookAt(from, flat)
+		end
+	else
+		head.CFrame = CFrame.lookAt(from, target)
+	end
+end
+
 local function rebuildAirDefense(plot, data)
 	local b = plot.B.AirDefense
 	if not b then
@@ -1205,8 +1350,13 @@ local function rebuildAirDefense(plot, data)
 	local spin = TweenInfo.new(4, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1)
 	TweenService:Create(dish, spin, { CFrame = dish.CFrame * CFrame.Angles(math.rad(180), 0, 0) }):Play()
 
-	local typeId = Config.TurretTypes[data.EquippedTurret] and data.EquippedTurret or "Bulwark"
+	local typeId = data.EquippedTurret
 	local typeInfo = Config.TurretTypes[typeId]
+	if not typeInfo or typeInfo.Removed then
+		-- the old turret types were removed (2026-12-15): no faction turret = the plain block turret
+		typeId = "None"
+		typeInfo = { Armor = L.OLIVE, Glow = Color3.fromRGB(255, 170, 60), Tracer = Color3.fromRGB(255, 235, 120) }
+	end
 	local tier = Config.ModelTier(data.Upgrades.TurretPower or 0, Config.TurretTierLevels, Config.TurretMaxTier)
 	local prefix = typeId .. "_T" .. tier .. "_"
 	local looks = {
@@ -1222,6 +1372,11 @@ local function rebuildAirDefense(plot, data)
 	plot.TurretTracer = typeInfo.Tracer
 	for i = 1, math.min(data.Upgrades.AATurrets, #L.TURRET_SPOTS) do
 		local spot = plot.Origin + L.TURRET_SPOTS[i]
+		local meshHead = typeInfo.Mesh and L.placeMeshTurret(typeInfo, spot, b.Folder)
+		if meshHead then
+			table.insert(plot.Turrets, meshHead)
+			continue
+		end
 		local tieredBase = assembleModel({ prefix .. "Base", prefix .. "BaseTrim", prefix .. "BaseGlow" }, CFrame.new(spot), b.Folder)
 		local tieredHead = tieredBase and assembleModel({ prefix .. "Head", prefix .. "HeadTrim", prefix .. "Gun", prefix .. "Glow", prefix .. "Coil1", prefix .. "Coil2", prefix .. "Coil3" }, CFrame.new(), nil, "center")
 		if tieredHead then
@@ -1249,7 +1404,7 @@ local function rebuildAirDefense(plot, data)
 		if tieredBase then
 			tieredBase:Destroy()
 		end
-		local base = placeModel("TurretBase", CFrame.new(spot), 4, b.Folder)
+		local base = nil -- the old TurretBase / TurretHead meshes were removed with the old turrets (2026-12-15)
 		if base then
 			paintModel(base, { TurretBase = { Color3.fromRGB(70, 75, 70), Enum.Material.Metal } })
 		else
@@ -1265,7 +1420,7 @@ local function rebuildAirDefense(plot, data)
 			Material = Enum.Material.Metal,
 		}, b.Folder)
 		-- Blender head: housing centre sits 2.9 studs behind / 0.65 below the mesh centre
-		local headMesh = placeModel("TurretHead", headCFrame * CFrame.new(0, 0.65, -2.9), 4.1, nil, "center")
+		local headMesh = nil
 		if headMesh then
 			head.Transparency = 1
 			weldModel(headMesh, head)
@@ -2580,7 +2735,7 @@ local function turretFire(victimPlot, position)
 		return
 	end
 	local from = head.Position
-	head.CFrame = CFrame.lookAt(from, position)
+	L.aimTurret(head, position)
 	local distance = (position - from).Magnitude
 	local tracerPart = make("Part", {
 		Anchored = true,
@@ -2609,7 +2764,7 @@ function L.interceptor(victimPlot, target, hits)
 	end
 	local from = head.Position
 	local aim = hits and target or (target + Vector3.new(math.random(-25, 25), math.random(-10, 20), math.random(-25, 25)))
-	head.CFrame = CFrame.lookAt(from, aim)
+	L.aimTurret(head, aim)
 	local rocket = make("Part", {
 		Anchored = true,
 		CanCollide = false,
@@ -2997,20 +3152,13 @@ local function fireNuke(player, from, targetPlot, payout, cam, rider)
 	end
 	if hit then
 		local damage = victim and Config.NukeBuildingDamage * Config.BuildingDamageMultiplier(data) or 0
-		hitCountry(player, targetPlot, target, payout, skin, damage, true, Config.BlastRadius(data))
-		-- Cluster Bombs (Robux skill): bomblets burst around the impact, +15% cash each
+		-- Cluster Bombs (Robux skill): the bomblet blasts were removed for performance (up to
+		-- 30 extra explosions per nuke). Owners keep the value: +15% cash and +20% building
+		-- damage per level, paid in the single main hit.
 		local clusters = data.Skills.Cluster or 0
-		if clusters > 0 and targetPlot.Folder.Parent then
-			task.spawn(function()
-				for c = 1, clusters do
-					task.wait(0.12)
-					local angle = c * 2.4
-					local spread = 12 + c * 2
-					local spot = target + Vector3.new(math.cos(angle) * spread, 0, math.sin(angle) * spread)
-					hitCountry(player, targetPlot, spot, math.floor(payout * 0.15), skin, damage * 0.2, false, Config.BlastRadius(data) * 0.35)
-				end
-			end)
-		end
+		payout += math.floor(payout * 0.15) * clusters
+		damage *= 1 + 0.2 * clusters
+		hitCountry(player, targetPlot, target, payout, skin, damage, true, Config.BlastRadius(data))
 	elseif victim then
 		fire(R.Notify, player, displayName(victim) .. "'s defenses shot down your nuke!")
 	end
@@ -3437,6 +3585,151 @@ local function setCombat(player, mode, plot)
 	end
 end
 
+---------------------------------------------------------------------------
+-- Personal Shield + faction damage types (WEAPONS_PLAN.md section R, approved 2026-12-12).
+-- Every hit on a player goes through L.damagePlayer: shield first, then health. The type
+-- multipliers are read only in Config.ResolvePlayerHit. Session state only, never saved.
+---------------------------------------------------------------------------
+L.pshield = {} -- [player] = { Value, Max, LastHit, Broken, Regen, Humanoid }
+L.heat = {} -- [player] = { H = bloom heat, T = os.clock() of the last shot }
+
+function L.pshieldActive(player)
+	local settings = Config.PersonalShield
+	local mode = player and player:GetAttribute("Combat")
+	return settings.Enabled and mode ~= nil and settings.Modes[mode] == true
+end
+
+function L.pshieldState(player, humanoid)
+	local st = L.pshield[player]
+	if not st or st.Humanoid ~= humanoid then
+		local max = Config.PersonalShieldMax(humanoid.MaxHealth)
+		st = { Value = max, Max = max, LastHit = 0, Broken = false, Regen = false, Humanoid = humanoid } -- full on spawn / entering combat
+		L.pshield[player] = st
+	end
+	return st
+end
+
+function L.pshieldSync(st)
+	local character = st.Humanoid.Parent
+	if not character then
+		return
+	end
+	local shown = math.floor(st.Value * 10 + 0.5) / 10
+	if character:GetAttribute("PShield") ~= shown then
+		character:SetAttribute("PShield", shown)
+	end
+	if character:GetAttribute("PShieldMax") ~= st.Max then
+		character:SetAttribute("PShieldMax", st.Max)
+	end
+	if character:GetAttribute("PShieldRegen") ~= st.Regen then
+		character:SetAttribute("PShieldRegen", st.Regen)
+	end
+end
+
+-- a short coloured shimmer on a character that everyone sees (shield break / recharge)
+function L.pshieldFx(character, color, strength)
+	if not character or not character.Parent then
+		return
+	end
+	local glow = make("Highlight", { FillColor = color, FillTransparency = 1 - strength, OutlineColor = color, OutlineTransparency = 0.1, DepthMode = Enum.HighlightDepthMode.Occluded }, character)
+	TweenService:Create(glow, TweenInfo.new(0.45), { FillTransparency = 1, OutlineTransparency = 1 }):Play()
+	Debris:AddItem(glow, 0.5)
+end
+
+-- One hit on a player's humanoid. target = the Player (nil for an NPC humanoid: raw damage, like
+-- before). info = { Type, Head, Sniper, Npc }. Returns the health damage still to apply (the caller
+-- applies it, or hands it to PvPHook) and what was hit: "shield", "break", "health" or "none".
+function L.damagePlayer(target, humanoid, raw, info)
+	local character = humanoid.Parent
+	if not target or not character or character ~= target.Character then
+		return raw * (info.Head and (info.HeadMult or 2) or 1), "health"
+	end
+	if character:FindFirstChildOfClass("ForceField") then
+		return 0, "none" -- landing protection
+	end
+	info.MaxHealth = humanoid.MaxHealth
+	if not L.pshieldActive(target) then
+		local _, healthDamage = Config.ResolvePlayerHit(0, raw, info)
+		return healthDamage, "health"
+	end
+	if info.Npc then
+		raw *= Config.PersonalShield.NpcDamageScale
+	end
+	local st = L.pshieldState(target, humanoid)
+	local value, healthDamage, shieldDamage, broke = Config.ResolvePlayerHit(st.Value, raw, info)
+	st.Value = value
+	st.LastHit = os.clock() -- EVERY hit stops regeneration and restarts the delay, even one fully absorbed
+	st.Regen = false
+	local result = "health"
+	if broke then
+		st.Broken = true
+		result = "break"
+		L.pshieldFx(character, Color3.fromRGB(120, 230, 255), 0.35)
+	elseif shieldDamage > 0 then
+		result = "shield"
+	end
+	L.pshieldSync(st)
+	return healthDamage, result
+end
+
+-- Regeneration: starts only after Delay (BrokenDelay after a break) with no hit; any hit stops it.
+task.spawn(function()
+	local last = os.clock()
+	while true do
+		task.wait(0.1)
+		local t = os.clock()
+		local dt = t - last
+		last = t
+		local settings = Config.PersonalShield
+		for _, player in ipairs(Players:GetPlayers()) do
+			local character = player.Character
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+			if humanoid and humanoid.Health > 0 and L.pshieldActive(player) then
+				local st = L.pshieldState(player, humanoid)
+				local max = Config.PersonalShieldMax(humanoid.MaxHealth)
+				if math.abs(max - st.Max) > 0.01 then
+					st.Value = st.Value / st.Max * max -- armour changed: keep the same percentage
+					st.Max = max
+				end
+				local waitFor = st.Broken and settings.BrokenDelay or settings.Delay
+				if st.Value < st.Max and t - st.LastHit >= waitFor then
+					if not st.Regen then
+						st.Regen = true
+						L.pshieldFx(character, Color3.fromRGB(170, 240, 255), 0.2)
+					end
+					st.Value = math.min(st.Max, st.Value + st.Max * settings.RegenPerSecond * dt)
+				end
+				if st.Value >= st.Max then
+					st.Broken = false
+					st.Regen = false
+				end
+				L.pshieldSync(st)
+			elseif L.pshield[player] then
+				local old = L.pshield[player].Humanoid.Parent
+				L.pshield[player] = nil
+				if old then
+					old:SetAttribute("PShield", nil)
+					old:SetAttribute("PShieldMax", nil)
+					old:SetAttribute("PShieldRegen", nil)
+				end
+			end
+		end
+	end
+end)
+Players.PlayerRemoving:Connect(function(player)
+	L.pshield[player] = nil
+	L.heat[player] = nil
+end)
+
+-- Recoil bloom: the spread for this shot, then this shot's heat is added (server-authoritative)
+function L.bloomSpread(player, weapon)
+	local t = os.clock()
+	local heat = L.heat[player]
+	local h = heat and math.max(0, heat.H - Config.BloomDecay * (t - heat.T)) or 0
+	L.heat[player] = { H = math.min(Config.BloomCap, h + (weapon.Bloom or 0)), T = t }
+	return (weapon.Spread or 0) * (1 + h)
+end
+
 local function damageDefense(record, amount)
 	if record.Health <= 0 then
 		return false
@@ -3738,7 +4031,11 @@ local function defenderShoot(record, plot, root, humanoid, range, damage, interv
 		return
 	end
 	tracer(from, root.Position + Vector3.new(math.random() - 0.5, math.random() - 0.5, 0), Color3.fromRGB(255, 110, 80))
-	humanoid:TakeDamage(damage)
+	-- NPC fire: Neutral type, through the raider's Personal Shield (scaled up to make up for it)
+	local healthDamage = L.damagePlayer(Players:GetPlayerFromCharacter(humanoid.Parent), humanoid, damage, { Type = "Neutral", Npc = true })
+	if healthDamage > 0 then
+		humanoid:TakeDamage(healthDamage)
+	end
 end
 
 task.spawn(function()
@@ -3785,7 +4082,7 @@ local function equippedWeapon(player)
 	-- (faction weapons only fire for their own faction, whatever the loadout says)
 	if not id or id == "" or not data.Weapons[id] or not Config.WeaponAllowed(id, data) then
 		local primary = data.Loadout[1]
-		id = data.Weapons[primary] and Config.WeaponAllowed(primary, data) and primary or "TerranBreach"
+		id = data.Weapons[primary] and Config.WeaponAllowed(primary, data) and primary or Config.DefaultWeapon(data)
 	end
 	return id, data.Weapons[id] or 0
 end
@@ -4126,7 +4423,7 @@ R.FireRemote.OnServerEvent:Connect(function(player, origin, direction, clientMuz
 		return
 	end
 	local weaponId, level = equippedWeapon(player)
-	local weapon = Config.Weapons[weaponId]
+	local weapon = Config.WeaponStats(weaponId, level) -- every stat at the player's upgrade level
 	local clockNow = os.clock()
 	if clockNow - (lastShot[player] or 0) < weapon.FireRate * 0.8 then
 		return
@@ -4149,13 +4446,57 @@ R.FireRemote.OnServerEvent:Connect(function(player, origin, direction, clientMuz
 	params.FilterDescendantsInstances = { character, worldFolder }
 	local anyHit, anyKill = false, false
 	local struck = {} -- one hit per target per swing / pellet volley
+	-- section R: damage type, sniper body-shot cap, headshot eligibility, hit-marker kind
+	local damageType = Config.WeaponDamageType(weaponId)
+	local isSniper = weapon.Class == "Sniper Rifle"
+	local headMult = weapon.Headshot or 2 -- 2, up to 2.25 (2.2 snipers) with upgrades; 1 = no bonus
+	local canHeadshot = not weapon.Melee and headMult > 1
+	local hitKind = nil -- strongest of "shield" < "health" < "break" this shot (kills: anyKill)
+	local function noteHit(kind)
+		local rank = { none = 0, shield = 1, health = 2, ["break"] = 3 }
+		if (rank[kind] or 0) > (rank[hitKind] or 0) then
+			hitKind = kind
+		end
+	end
+	-- a player's humanoid takes a hit through L.damagePlayer; PvP hands the health damage to PvPHook
+	local function hitPlayer(targetHumanoid, raw, head, hook)
+		local target = Players:GetPlayerFromCharacter(targetHumanoid.Parent)
+		local healthDamage, kind = L.damagePlayer(target, targetHumanoid, raw, { Type = damageType, Head = head, HeadMult = headMult, Sniper = isSniper })
+		noteHit(kind)
+		if hook then
+			local ok, killed = pcall(hook.Invoke, hook, "Hit", player, targetHumanoid, healthDamage)
+			if ok and killed ~= nil then
+				anyHit = true
+				anyKill = anyKill or killed == true
+			elseif kind == "shield" or kind == "break" then
+				anyHit = true
+			end
+		elseif healthDamage > 0 then
+			targetHumanoid:TakeDamage(healthDamage)
+			anyHit = true
+			anyKill = anyKill or targetHumanoid.Health <= 0
+		else
+			anyHit = anyHit or kind ~= "none"
+		end
+	end
 
 	local function hitResult(result, hitPosition)
 		if weapon.Splash and result then
 			smallBlast(hitPosition, weapon.Splash, weapon.Tracer)
 			if mode == "PvP" then
 				local hook = game:GetService("ServerStorage"):FindFirstChild("PvPHook")
-				if hook then
+				if hook and L.pshieldActive(player) then
+					-- section R: splash goes through each target's shield, so it is resolved per player
+					-- here (60% to players, as before) and each one handed to PvPHook as a "Hit"
+					for _, other in ipairs(Players:GetPlayers()) do
+						local otherCharacter = other.Character
+						local otherRoot = otherCharacter and otherCharacter:FindFirstChild("HumanoidRootPart")
+						local otherHumanoid = otherCharacter and otherCharacter:FindFirstChildOfClass("Humanoid")
+						if other ~= player and otherRoot and otherHumanoid and otherHumanoid.Health > 0 and other:GetAttribute("Combat") == "PvP" and (otherRoot.Position - hitPosition).Magnitude <= weapon.Splash then
+							hitPlayer(otherHumanoid, damage * 0.6, false, hook)
+						end
+					end
+				elseif hook then
 					local ok, hits, kills = pcall(hook.Invoke, hook, "Splash", player, hitPosition, weapon.Splash, damage * 0.6)
 					if ok and hits then
 						anyHit = anyHit or hits > 0
@@ -4190,12 +4531,7 @@ R.FireRemote.OnServerEvent:Connect(function(player, origin, direction, clientMuz
 			local hook = game:GetService("ServerStorage"):FindFirstChild("PvPHook")
 			if targetHumanoid and hook and targetHumanoid.Health > 0 and not (weapon.Melee and struck[targetHumanoid]) then
 				struck[targetHumanoid] = true
-				local amount = (part.Name == "Head" and not weapon.Melee) and damage * 2 or damage
-				local ok, killed = pcall(hook.Invoke, hook, "Hit", player, targetHumanoid, amount)
-				if ok and killed ~= nil then
-					anyHit = true
-					anyKill = anyKill or killed == true
-				end
+				hitPlayer(targetHumanoid, damage, canHeadshot and part.Name == "Head", hook)
 			end
 		elseif plot and mode then
 			local record = defenseByPart[part]
@@ -4212,9 +4548,7 @@ R.FireRemote.OnServerEvent:Connect(function(player, origin, direction, clientMuz
 					local targetHumanoid = model:FindFirstChildOfClass("Humanoid")
 					if targetHumanoid and targetHumanoid.Health > 0 and not (weapon.Melee and struck[targetHumanoid]) then
 						struck[targetHumanoid] = true
-						targetHumanoid:TakeDamage((part.Name == "Head" and not weapon.Melee) and damage * 2 or damage)
-						anyHit = true
-						anyKill = anyKill or targetHumanoid.Health <= 0
+						hitPlayer(targetHumanoid, damage, canHeadshot and part.Name == "Head", nil)
 					end
 				end
 			end
@@ -4266,8 +4600,9 @@ R.FireRemote.OnServerEvent:Connect(function(player, origin, direction, clientMuz
 			Debris:AddItem(flash, 0.06)
 		end
 		local function volley()
+			local spread = L.bloomSpread(player, weapon) -- recoil bloom (section R)
 			for _ = 1, weapon.Pellets do
-				local unit = (direction.Unit + Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * weapon.Spread * 2).Unit
+				local unit = (direction.Unit + Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * spread * 2).Unit
 				local result = workspace:Raycast(origin, unit * weapon.Range, params)
 				local hitPosition = result and result.Position or (origin + unit * weapon.Range)
 				tracer(muzzle or (origin + unit * 2 - Vector3.new(0, 0.4, 0)), hitPosition, weapon.Tracer, player)
@@ -4282,17 +4617,17 @@ R.FireRemote.OnServerEvent:Connect(function(player, origin, direction, clientMuz
 					if not aliveRoot(player) then
 						break
 					end
-					anyHit, anyKill = false, false
+					anyHit, anyKill, hitKind = false, false, nil
 					volley()
 					if anyHit then
-						fire(R.HitMarker, player, anyKill)
+						fire(R.HitMarker, player, anyKill, hitKind)
 					end
 				end
 			end)
 		end
 	end
 	if anyHit then
-		fire(R.HitMarker, player, anyKill)
+		fire(R.HitMarker, player, anyKill, hitKind)
 	end
 end)
 
@@ -4337,8 +4672,18 @@ R.WeaponRemote.OnServerInvoke = function(player, action, id)
 		if not level then
 			return false, "Buy it first."
 		end
-		if level >= Config.WeaponMaxLevel then
+		if level >= Config.WeaponMaxLevelFor(id) then
 			return false, "Already maxed out!"
+		end
+		if level >= Config.WeaponFreeLevels(id) and not L.hasWeaponPremium(player, id) then
+			-- levels 10-16: the weapon's premium unlock (game pass) or its faction bundle
+			local passId = Config.WeaponPassId(id)
+			local levels = Config.WeaponLevelData(id)
+			if passId > 0 then
+				MarketplaceService:PromptGamePassPurchase(player, passId)
+				return false, string.format("Premium levels %d-%d: unlock the %s for R$ %d.", Config.WeaponFreeLevels(id) + 1, Config.WeaponMaxLevelFor(id), weapon.Name, levels and levels.Robux or 0)
+			end
+			return false, "Premium levels aren't on sale yet."
 		end
 		local cost = Config.WeaponUpgradeCost(id, level, data)
 		if data.Cash < cost then
@@ -4361,6 +4706,73 @@ R.WeaponRemote.OnServerInvoke = function(player, action, id)
 	return true
 end
 end -- personal weapons
+
+-- Premium weapon levels (10-16): game passes, checked once per pass and cached for the session.
+-- Never saved: the pass itself is the record. In Studio every premium level is open for testing.
+L.passOwned = {} -- [player] = { [passId] = true / false }
+function L.ownsPass(player, passId)
+	if not passId or passId <= 0 then
+		return false
+	end
+	local owned = L.passOwned[player]
+	if not owned then
+		owned = {}
+		L.passOwned[player] = owned
+	end
+	if owned[passId] == nil then
+		local ok, result = pcall(MarketplaceService.UserOwnsGamePassAsync, MarketplaceService, player.UserId, passId)
+		if not ok then
+			return false -- try again next time
+		end
+		owned[passId] = result == true
+	end
+	return owned[passId]
+end
+function L.hasWeaponPremium(player, id)
+	if RunService:IsStudio() then
+		return true
+	end
+	local weapon = Config.Weapons[id]
+	local bundle = weapon and weapon.Faction and Config.FactionBundlePass[weapon.Faction] or 0
+	return L.ownsPass(player, Config.WeaponPassId(id)) or L.ownsPass(player, bundle)
+end
+-- for the client's shop (only reads what's cached, never waits)
+function L.weaponPremiumList(player)
+	local list = {}
+	local owned = L.passOwned[player] or {}
+	for id, weapon in pairs(Config.Weapons) do
+		if Config.WeaponLevelData(id) then
+			local bundle = weapon.Faction and Config.FactionBundlePass[weapon.Faction] or 0
+			if RunService:IsStudio() or owned[Config.WeaponPassId(id)] or owned[bundle] then
+				list[id] = true
+			end
+		end
+	end
+	return list
+end
+Players.PlayerAdded:Connect(function(player)
+	-- warm the cache for this player's passes so the shop shows them straight away
+	for id in pairs(Config.WeaponPasses) do
+		L.ownsPass(player, Config.WeaponPassId(id))
+	end
+	for _, passId in pairs(Config.FactionBundlePass) do
+		L.ownsPass(player, passId)
+	end
+	if playerData[player] then
+		refresh(player)
+	end
+end)
+Players.PlayerRemoving:Connect(function(player)
+	L.passOwned[player] = nil
+end)
+MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, passId, purchased)
+	if purchased then
+		L.passOwned[player] = L.passOwned[player] or {}
+		L.passOwned[player][passId] = true
+		fire(R.Notify, player, "Premium weapon levels unlocked!")
+		refresh(player)
+	end
+end)
 
 -- Ride a nuke to your target's island and land straight into a raid.
 local function rideNuke(player)
@@ -4916,13 +5328,21 @@ local function loadData(player)
 		mergeCounts(data.Skills, saved.Skills, function(id)
 			return Config.Skills[id].Max
 		end)
+		-- One-time owner wipe (2026-12-15): every nuke skill back to 0, no compensation.
+		-- Runs once per save; bump Config.SkillWipeVersion to wipe again.
+		if (tonumber(saved.SkillWipe) or 0) < Config.SkillWipeVersion then
+			for id in pairs(data.Skills) do
+				data.Skills[id] = 0
+			end
+		end
+		data.SkillWipe = Config.SkillWipeVersion
 		mergeFlags(data.Codes, saved.Codes)
 		mergeFlags(data.RocketSkins, saved.RocketSkins, Config.RocketSkins)
 		if type(saved.Weapons) == "table" then
 			for id, level in pairs(saved.Weapons) do
 				id = Config.WeaponRenames[id] or id -- old guns carry over to their new versions
 				if Config.Weapons[id] and type(level) == "number" then
-					data.Weapons[id] = math.max(data.Weapons[id] or 0, math.clamp(math.floor(level), 0, Config.WeaponMaxLevel))
+					data.Weapons[id] = math.max(data.Weapons[id] or 0, math.clamp(math.floor(level), 0, Config.WeaponMaxLevelFor(id)))
 				end
 			end
 		end
@@ -5014,6 +5434,8 @@ local function loadData(player)
 		end
 	end
 	L.FactionService.SanitizeData(data) -- old saves have no faction: stays "" (unassigned)
+	Config.EnsureFactionWeapons(data) -- the faction's free pistol; clears slots holding guns it can't use
+	Config.EnsureFactionTurret(data) -- the faction's free turret; swaps off removed / other-faction turrets
 	L.CountryNameService.SanitizeData(data) -- old saves have no country name: stays "" (they can name it)
 	return data, true
 end
@@ -6162,6 +6584,9 @@ R.TurretTypeRemote.OnServerInvoke = function(player, action, id)
 	if not data or not plot or not info then
 		return false, "Unknown turret."
 	end
+	if not Config.TurretAllowed(id, data) then
+		return false, info.Removed and "That turret was removed." or "That turret belongs to another faction."
+	end
 	if action == "Buy" then
 		if data.TurretTypes[id] then
 			return false, "You already own it."
@@ -6396,6 +6821,11 @@ L.FactionService.Init({
 	end,
 	AllowUnsaved = RunService:IsStudio(), -- test the picker in Studio without API access
 	OnChanged = function(p)
+		Config.EnsureFactionWeapons(playerData[p]) -- hand over the new faction's free pistol
+		Config.EnsureFactionTurret(playerData[p]) -- and its free turret
+		if playerPlot[p] and playerData[p] then
+			rebuildAirDefense(playerPlot[p], playerData[p])
+		end
 		refresh(p)
 		task.spawn(saveData, p)
 	end,

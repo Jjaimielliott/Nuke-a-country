@@ -11,6 +11,9 @@
       },
       "WeaponRigs": {
         "$path": "src/shared/WeaponRigs.lua"
+      },
+      "WeaponLevels": {
+        "$path": "src/shared/WeaponLevels.lua"
       }
     },
     "ServerScriptService": {

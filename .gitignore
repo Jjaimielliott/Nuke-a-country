@@ -7,3 +7,20 @@ sourcemap.json
 .DS_Store
 Thumbs.db
 rojo.exe
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# Generated Meshy pipeline output (regenerate with build.py; game_import/ALL is kept)
+blender/faction_meshy/export/
+blender/faction_meshy/renders/
+blender/faction_turrets/export/
+blender/faction_turrets/renders/
+blender/faction_meshy/game_import/Axiom/
+blender/faction_meshy/game_import/Human/
+blender/faction_meshy/game_import/Kethar/
+blender/faction_meshy/game_import/Veydran/
+
+# graphify local cache
+graphify-out/cache/

@@ -1,0 +1,16 @@
+{
+ "game_id": "AxiomHardlightBlade",
+ "studs_per_metre": 4.0,
+ "body_centre": [
+  0.17800000309944153,
+  0.0,
+  0.0
+ ],
+ "parts": [
+  "Body",
+  "Dark",
+  "Glow",
+  "Trim"
+ ],
+ "reload": null
+}

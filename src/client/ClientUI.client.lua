@@ -532,7 +532,7 @@ for order, id in ipairs(Config.WeaponOrder) do
 		Glow = { weapon.Glow, Enum.Material.Neon },
 		KeepTextures = weapon.Textured,
 	}, 275)
-	weaponRows[id] = { Title = title, Desc = desc, Action = actionButton, Slot = slotButton }
+	weaponRows[id] = { Title = title, Desc = desc, Action = actionButton, Slot = slotButton, Row = weaponRow }
 	actionButton.Activated:Connect(function()
 		local owned = state and state.Weapons and state.Weapons[id]
 		local ok, message = R.WeaponRemote:InvokeServer(owned and "Upgrade" or "Buy", id)
@@ -561,7 +561,7 @@ for order, id in ipairs(Config.TurretTypeOrder) do
 	local info = Config.TurretTypes[id]
 	local row, title, desc, actionButton = makeRow(turretList, order, 1)
 	local tp = id .. "_T1_"
-	addPreview(row, title, desc, { tp .. "Base", tp .. "BaseTrim", tp .. "BaseGlow", tp .. "Head", tp .. "HeadTrim", tp .. "Gun", tp .. "Glow" }, {
+	addPreview(row, title, desc, info.Mesh and { info.Mesh } or { tp .. "Base", tp .. "BaseTrim", tp .. "BaseGlow", tp .. "Head", tp .. "HeadTrim", tp .. "Gun", tp .. "Glow" }, info.Mesh and { KeepTextures = true } or {
 		Base = { info.Armor, Enum.Material.Metal },
 		Head = { info.Armor, Enum.Material.Metal },
 		BaseTrim = { Config.TierTrim[1], Enum.Material.Metal },
@@ -767,7 +767,7 @@ do
 			local armor = Config.Armors[id]
 			local level = state.Armors and state.Armors[id]
 			local shield = Config.ArmorShield(id, level or 0)
-			row.Desc.Text = string.format("%s  •  +%d shield in raids%s", string.upper(Config.ArmorRarity[id][1]), shield, level and "" or ("  •  $" .. Config.Format(Config.ArmorPrice(id, state))))
+			row.Desc.Text = string.format("%s  •  +%d armour in raids%s", string.upper(Config.ArmorRarity[id][1]), shield, level and "" or ("  •  $" .. Config.Format(Config.ArmorPrice(id, state))))
 			if level then
 				row.Title.Text = string.format("%s  (Lv %d/%d)", armor.Name, level, Config.ArmorMaxLevel)
 				if level >= Config.ArmorMaxLevel then
@@ -1992,20 +1992,33 @@ local function refresh()
 		local weapon = Config.Weapons[id]
 		local level = state.Weapons and state.Weapons[id]
 		local dmg = math.floor(Config.WeaponDamage(id, level or 0, state))
+		local stats = Config.WeaponStats(id, level or 0)
+		local maxLevel = Config.WeaponMaxLevelFor(id)
+		local levels = Config.WeaponLevelData(id)
+		local nextUp = levels and level and levels[level + 1] -- 16-level weapons: what the next level gives
+		local mag = Config.WeaponAmmo(id, level or 0)
 		row.Desc.Text = string.format(
-			"%s %s  •  %d dmg%s  •  %.2fs  •  range %d",
+			"%s %s  •  %d dmg%s  •  %.2fs%s  •  range %d%s",
 			string.upper(weapon.Slot),
 			weapon.Class,
 			dmg,
-			weapon.Pellets > 1 and (" x" .. weapon.Pellets) or (weapon.Burst and (" x" .. weapon.Burst) or ""),
-			weapon.FireRate,
-			weapon.Range
+			stats.Pellets > 1 and (" x" .. stats.Pellets) or (stats.Burst and (" x" .. stats.Burst) or ""),
+			stats.FireRate,
+			mag and ("  •  mag " .. mag) or "",
+			stats.Range,
+			nextUp and ("\nNEXT: " .. nextUp.Name .. " (" .. nextUp.Benefit .. ")") or ""
 		)
+		local premiumLocked = levels and level and level >= levels.FreeLevels and level < maxLevel
+			and not (state.WeaponPremium and state.WeaponPremium[id])
 		if level then
-			row.Title.Text = string.format("%s  (Lv %d/%d)", weapon.Name, level, Config.WeaponMaxLevel)
-			if level >= Config.WeaponMaxLevel then
+			row.Title.Text = string.format("%s  (Lv %d/%d)", weapon.Name, level, maxLevel)
+			if level >= maxLevel then
 				row.Action.Text = "MAX"
 				row.Action.BackgroundColor3 = GREY
+			elseif premiumLocked then
+				-- levels 10-16 need the premium unlock (the server prompts the pass when there is one)
+				row.Action.Text = "PREMIUM R$ " .. levels.Robux
+				row.Action.BackgroundColor3 = GOLD
 			else
 				local cost = Config.WeaponUpgradeCost(id, level, state)
 				row.Action.Text = "UP $" .. Config.Format(cost)
@@ -2021,6 +2034,8 @@ local function refresh()
 			row.Action.BackgroundColor3 = state.Cash >= Config.WeaponPrice(id, state) and GREEN or GREY
 			row.Slot.Visible = false
 		end
+		-- once you're in a faction, only your own arsenal (+ shared weapons) is listed
+		row.Row.Visible = Config.WeaponAllowed(id, state) or not Config.FactionDefaultWeapon[state.FactionId or ""]
 		if not Config.WeaponAllowed(id, state) then
 			-- another faction's signature weapon (the server refuses it too)
 			row.Title.Text = weapon.Name .. "  🔒"
@@ -2033,7 +2048,13 @@ local function refresh()
 		local info = Config.TurretTypes[id]
 		local owned = state.TurretTypes and state.TurretTypes[id]
 		local equipped = state.EquippedTurret == id
-		if equipped then
+		-- turrets are faction-exclusive: your faction's only; with no faction turrets yet, all shown locked
+		local allowed = Config.TurretAllowed(id, state)
+		row.Row.Visible = allowed or not Config.FactionDefaultTurret[state.FactionId or ""]
+		if not allowed then
+			row.Action.Text = string.upper(info.Faction or "FACTION") .. " ONLY"
+			row.Action.BackgroundColor3 = GREY
+		elseif equipped then
 			row.Action.Text = "EQUIPPED"
 			row.Action.BackgroundColor3 = GOLD
 		elseif owned then

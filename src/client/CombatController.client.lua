@@ -17,17 +17,17 @@ local StateUpdate = Remotes:WaitForChild("StateUpdate")
 local SlotRemote = Remotes:WaitForChild("Slot")
 local PoseRemote = Remotes:WaitForChild("Pose")
 
-local loadout = { "TerranBreach", "", "", "TerranBreacher" } -- Primary, Special, Heavy, Melee
-local weaponLevels = { TerranBreach = 0, TerranBreacher = 0 }
+local loadout = { "TerranBreach", "", "", "" } -- Primary, Special, Heavy, Melee
+local weaponLevels = { TerranBreach = 0 }
 local faction = { FactionId = "" } -- for Config.WeaponAllowed (matches the server's choice of gun)
 local slot = 1
 local function currentWeapon()
 	local id = loadout[slot]
 	if not id or id == "" or not weaponLevels[id] or not Config.Weapons[id] or not Config.WeaponAllowed(id, faction) then
 		local primary = loadout[1]
-		id = (primary ~= "" and weaponLevels[primary] and Config.Weapons[primary] and Config.WeaponAllowed(primary, faction)) and primary or "TerranBreach"
+		id = (primary ~= "" and weaponLevels[primary] and Config.Weapons[primary] and Config.WeaponAllowed(primary, faction)) and primary or Config.DefaultWeapon(faction)
 	end
-	return id, Config.Weapons[id]
+	return id, Config.WeaponStats(id, weaponLevels[id] or 0) -- stats at your upgrade level
 end
 local onWeaponChanged -- defined below: rebuilds the gun in your hands
 StateUpdate.OnClientEvent:Connect(function(state)
@@ -197,9 +197,10 @@ local weaponLabel = make("TextLabel", {
 	Text = "",
 }, gui)
 
--- Fortnite-style bars: blue shield (from your armour) above green health
+-- Bars (section R): SHIELD = the regenerating Personal Shield (only in raids / PvP), ARMOUR = health
+-- above 100 from your armour (this bar used to be labelled SHIELD), HEALTH = the first 100.
 do
-	local holder = make("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -24), Size = UDim2.fromOffset(320, 40), BackgroundTransparency = 1 }, gui)
+	local holder = make("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -24), Size = UDim2.fromOffset(320, 60), BackgroundTransparency = 1 }, gui)
 	local function bar(y, color)
 		local back = make("Frame", { Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, 16), BackgroundColor3 = Color3.fromRGB(20, 22, 30), BackgroundTransparency = 0.3, BorderSizePixel = 0 }, holder)
 		make("UICorner", { CornerRadius = UDim.new(0, 4) }, back)
@@ -208,22 +209,49 @@ do
 		local label = make("TextLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.4, ZIndex = 2 }, back)
 		return back, fill, label
 	end
-	local shieldBack, shieldFill, shieldText = bar(0, Color3.fromRGB(60, 150, 255))
-	local _, healthFill, healthText = bar(20, Color3.fromRGB(90, 220, 90))
-	RunService.Heartbeat:Connect(function()
+	local TweenService = game:GetService("TweenService")
+	local shieldColor = Color3.fromRGB(150, 235, 255)
+	local pshieldBack, pshieldFill, pshieldText = bar(0, shieldColor)
+	local armourBack, armourFill, armourText = bar(20, Color3.fromRGB(130, 150, 175))
+	local _, healthFill, healthText = bar(40, Color3.fromRGB(90, 220, 90))
+	-- shield break: cyan flash at the screen edges + "SHIELD DOWN"
+	local breakFlash = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 0 }, gui)
+	local breakStroke = make("UIStroke", { Thickness = 26, Color = Color3.fromRGB(110, 225, 255), Transparency = 1 }, breakFlash)
+	local breakText = make("TextLabel", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -92), Size = UDim2.fromOffset(240, 26), BackgroundTransparency = 1, Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = shieldColor, TextStrokeTransparency = 0.3, TextTransparency = 1, Text = "SHIELD DOWN" }, gui)
+	local lastShield, shake = nil, 0
+	RunService.Heartbeat:Connect(function(dt)
 		local character = player.Character
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 		if not humanoid then
 			return
 		end
-		local maxShield = math.max(humanoid.MaxHealth - 100, 0)
+		local maxArmour = math.max(humanoid.MaxHealth - 100, 0)
 		local health = math.clamp(humanoid.Health, 0, 100)
-		local shield = math.clamp(humanoid.Health - 100, 0, maxShield)
+		local armour = math.clamp(humanoid.Health - 100, 0, maxArmour)
 		healthFill.Size = UDim2.fromScale(health / 100, 1)
 		healthText.Text = math.floor(health + 0.5) .. " HP"
-		shieldBack.Visible = maxShield > 0
-		shieldFill.Size = UDim2.fromScale(maxShield > 0 and shield / maxShield or 0, 1)
-		shieldText.Text = math.floor(shield + 0.5) .. " SHIELD"
+		armourBack.Visible = maxArmour > 0
+		armourFill.Size = UDim2.fromScale(maxArmour > 0 and armour / maxArmour or 0, 1)
+		armourText.Text = math.floor(armour + 0.5) .. " ARMOUR"
+		local pshield = character:GetAttribute("PShield")
+		local pmax = character:GetAttribute("PShieldMax")
+		pshieldBack.Visible = pshield ~= nil and pmax ~= nil and pmax > 0
+		if pshieldBack.Visible then
+			pshieldFill.Size = UDim2.fromScale(math.clamp(pshield / pmax, 0, 1), 1)
+			pshieldText.Text = math.floor(pshield + 0.5) .. " SHIELD"
+			-- recharging: the bar pulses while it fills
+			pshieldFill.BackgroundTransparency = character:GetAttribute("PShieldRegen") and (0.25 + 0.25 * math.sin(os.clock() * 12)) or 0
+			if lastShield and lastShield > 0 and pshield <= 0 then
+				shake = 0.35
+				breakStroke.Transparency = 0.15
+				breakText.TextTransparency = 0
+				TweenService:Create(breakStroke, TweenInfo.new(0.5), { Transparency = 1 }):Play()
+				TweenService:Create(breakText, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { TextTransparency = 1 }):Play()
+			end
+		end
+		lastShield = pshieldBack.Visible and pshield or nil
+		shake = math.max(shake - dt, 0)
+		pshieldBack.Position = UDim2.fromOffset(shake > 0 and math.random(-4, 4) or 0, 0)
 	end)
 end
 
@@ -421,7 +449,7 @@ end
 
 -- Reloading
 local function roundsLeft(id)
-	local mag = Config.WeaponAmmo(id)
+	local mag = Config.WeaponAmmo(id, weaponLevels[id] or 0)
 	if not mag then
 		return nil
 	end
@@ -439,7 +467,7 @@ local function startReload()
 	if not left or left >= mag or reloading() then
 		return
 	end
-	local _, time = Config.WeaponAmmo(id)
+	local _, time = Config.WeaponAmmo(id, weaponLevels[id] or 0)
 	reloadWeapon = id
 	reloadStart = os.clock()
 	reloadEnd = reloadStart + time
@@ -588,7 +616,7 @@ local function shoot()
 		FireRemote:FireServer(head.Position, point - head.Position, muzzlePoint((point - head.Position).Unit))
 	end
 	if not weapon.Melee then
-		recoil = math.min(recoil + (weapon.Splash and 0.9 or 0.35), 1)
+		recoil = math.min(recoil + (weapon.Splash and 0.9 or 0.35) + (weapon.Bloom or 0) * 2, 1) -- heavier bloom kicks the crosshair wider
 	end
 	if viewmodel and muzzleFlash and not weapon.Melee then
 		-- first person: draw the tracers here, straight out of the barrel you can see (the
@@ -672,8 +700,13 @@ task.spawn(function()
 	end
 end)
 
-HitMarker.OnClientEvent:Connect(function(killed)
-	hitMark.TextColor3 = killed and Color3.fromRGB(255, 70, 70) or Color3.new(1, 1, 1)
+HitMarker.OnClientEvent:Connect(function(killed, kind)
+	-- section R: red = kill, cyan = on a shield, bright cyan = you broke a shield, white = health
+	hitMark.TextColor3 = killed and Color3.fromRGB(255, 70, 70)
+		or kind == "break" and Color3.fromRGB(90, 255, 255)
+		or kind == "shield" and Color3.fromRGB(140, 210, 255)
+		or Color3.new(1, 1, 1)
+	hitMark.TextSize = kind == "break" and 46 or 34
 	hitMark.TextTransparency = 0
 	task.delay(0.12, function()
 		hitMark.TextTransparency = 1
